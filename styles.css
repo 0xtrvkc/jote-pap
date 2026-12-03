@@ -633,3 +633,4 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
   .dt td, .dt th button { padding-left: 8px; padding-right: 8px; }
 }
 .del-edit { color: var(--red-d); }
+.check-out { background: var(--soft); border: 2px solid var(--line); border-radius: 12px; padding: 8px 10px; margin: 8px 0; overflow-wrap: anywhere; }

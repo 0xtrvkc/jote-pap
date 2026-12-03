@@ -131,7 +131,7 @@ class MonthStore {
   async seed(m, items, force) {
     await this.watch([m]);
     const doc = await this.fresh(m);
-    if (doc.s && !force) return 0;
+    if (!doc || (doc.s && !force)) return 0;
     const have = new Set(Object.values(doc.e).map((o) => o.k).filter(Boolean));
     const add = {};
     items.filter(([, e]) => !have.has(e.tplKey) && !doc.e[e.id]).forEach(([id, e]) => (add[id] = pack(e)));
@@ -205,9 +205,10 @@ class FirebaseStore extends MonthStore {
       });
   }
   // read from the server when online, so a stale cache never re-adds template items
+  // only the server's answer counts: a cache that may be empty must never trigger seeding
   async fresh(m) {
-    try { const s = await this.fb.getDoc(this.ref(m)); const d = s.exists() ? s.data() : {}; return { s: d.s || 0, e: d.e || {} }; }
-    catch { return this.months.get(m); }
+    try { const s = await this.fb.getDocFromServer(this.ref(m)); const d = s.exists() ? s.data() : {}; return { s: d.s || 0, e: d.e || {} }; }
+    catch (err) { console.warn("seed skipped, server not reached", err); return null; }
   }
   async write(m, changes, seeded) {
     const e = {};
@@ -216,8 +217,20 @@ class FirebaseStore extends MonthStore {
     // don't wait for the server: offline the write sits in the phone's cache and goes up later
     return { local: false, synced: this.track(this.fb.setDoc(this.ref(m), patch, { merge: true })) };
   }
-  async loadMeta() { const s = await this.fb.getDoc(this.metaRef()); return s.exists() ? s.data() : {}; }
+  // null = could not ask the server: then nothing is written back
+  async loadMeta() {
+    try { const s = await this.fb.getDocFromServer(this.metaRef()); return s.exists() ? s.data() : {}; }
+    catch (err) {
+      console.warn("meta from server failed", err);
+      try { const s = await this.fb.getDocFromCache(this.metaRef()); return { ...s.data(), _cached: true }; } catch { return null; }
+    }
+  }
   async setMeta(patch) { try { await this.fb.setDoc(this.metaRef(), patch, { merge: true }); } catch (err) { saveFailed(err); throw err; } }
+  // straight from the server: which months exist and how many entries each has
+  async serverReport() {
+    const snap = await this.fb.getDocsFromServer(this.fb.collection(this.db, "users", this.user.uid, "months"));
+    return snap.docs.map((d) => [d.id, Object.keys(d.data()?.e || {}).length]).sort();
+  }
   async all() {
     const snap = await this.fb.getDocs(this.fb.collection(this.db, "users", this.user.uid, "months"));
     return snap.docs.flatMap((d) => unpackMonth(d.id, d.data()));
@@ -365,16 +378,25 @@ async function start(store) {
 
   store.onChange((list) => { S.entries = list; render(); });
   await store.watch(neededMonths());
-  S.meta = await store.loadMeta();
-  if (!S.meta.template) { S.meta.template = DEFAULT_TEMPLATE; await store.setMeta({ template: DEFAULT_TEMPLATE }); }
-  if (!S.meta.startMonth) { S.meta.startMonth = monthOf(todayKey()); await store.setMeta({ startMonth: S.meta.startMonth }); }
-  await ensureSeeded(monthOf(todayKey()));
+  const meta = await store.loadMeta();
+  // write defaults only when the server said there is nothing yet; never on a failed or cached read
+  const sure = meta && !meta._cached;
+  S.meta = meta ? { ...meta } : {};
+  delete S.meta._cached;
+  if (sure && !S.meta.template) { S.meta.template = DEFAULT_TEMPLATE; await store.setMeta({ template: DEFAULT_TEMPLATE }); }
+  if (sure && !S.meta.startMonth) { S.meta.startMonth = await firstMonth(store); await store.setMeta({ startMonth: S.meta.startMonth }); }
+  if (sure) await ensureSeeded(monthOf(todayKey()));
   render();
   // entries made in "Try it now" mode on this device are not in the account: point to them once
   if (store instanceof FirebaseStore && !localStorage.getItem("jp:copied") && !sessionStorage.getItem("jp:copyHint") && deviceMonths().length) {
     sessionStorage.setItem("jp:copyHint", "1");
     toast(`This device has entries from "Try it now" mode`, "Show", openSheet, 10000);
   }
+}
+
+async function firstMonth(store) {
+  try { const ms = (await store.all()).map((e) => monthOf(e.date)).sort(); if (ms[0]) return ms[0]; } catch {}
+  return monthOf(todayKey());
 }
 
 function setAvatar() {
@@ -1326,6 +1348,27 @@ function paintDeviceCopy() {
   $("#deviceCopyTxt").textContent = `This device also has ${n} entr${n === 1 ? "y" : "ies"} saved in "Try it now" mode (${monthName(ms[0][0])}${ms.length > 1 ? " – " + monthName(ms[ms.length - 1][0]) : ""}). `
     + (done ? "You copied them into your account before; copying again skips entries already there." : "They are not in your account yet.");
 }
+async function checkData() {
+  const out = $("#checkOut");
+  out.hidden = false;
+  if (!(S.store instanceof FirebaseStore)) {
+    const ms = deviceMonths();
+    out.textContent = ms.length ? `On this device: ${ms.map(([m, e]) => `${monthName(m)} ${Object.keys(e).length}`).join(", ")}.` : "No entries on this device.";
+    return;
+  }
+  out.textContent = "Asking the server...";
+  const u = S.store.user;
+  try {
+    const rep = await S.store.serverReport();
+    const n = rep.reduce((a, [, k]) => a + k, 0);
+    out.textContent = `Signed in as ${u.email}. Server has ${rep.length} month${rep.length === 1 ? "" : "s"}, ${n} entries`
+      + (rep.length ? `: ${rep.map(([m, k]) => `${monthName(m)} ${k}`).join(", ")}.` : ".")
+      + ` Account ID ends ${u.uid.slice(-6)}.`;
+  } catch (err) {
+    out.textContent = `Signed in as ${u.email}. Could not ask the server: ${err.code || err.message}. Account ID ends ${u.uid.slice(-6)}.`;
+  }
+}
+
 async function copyDeviceData() {
   const ms = deviceMonths();
   if (!ms.length || !confirm("Copy this device's \"Try it now\" entries into your Google account? Nothing is deleted.")) return;
@@ -1402,7 +1445,7 @@ function dataMonths() {
   if (DF.range === "3m") return [v, addMonths(v, -1), addMonths(v, -2)];
   let a, b;
   if (DF.range === "year") { a = v.slice(0, 4) + "-01"; b = v.slice(0, 4) + "-12"; }
-  else { a = [S.meta.startMonth || now, v].sort()[0]; b = [addMonths(now, 1), v].sort()[1]; }
+  else { a = [S.meta.startMonth || now, v, S.dataFirst || now].sort()[0]; b = [addMonths(now, 1), v].sort()[1]; }
   const out = []; for (let m = a; m <= b && out.length < 240; m = addMonths(m, 1)) out.push(m);
   return out;
 }
@@ -1440,6 +1483,11 @@ function rangeLabel(r) {
 let dataLoading = null;
 async function renderData() {
   if (!S.store) return;
+  // "All time": start at the earliest month that really has data
+  if (DF.range === "all" && S.dataFirst === undefined) {
+    S.dataFirst = null;
+    S.store.all().then((l) => { S.dataFirst = l.map((e) => monthOf(e.date)).sort()[0] || null; if (S.tab === "data") renderData(); }).catch(() => {});
+  }
   // load the months in range (live), then draw; draw at once with what is already here
   const need = dataMonths().filter((m) => !S.store.loading.has(m));
   if (need.length && !dataLoading) {
@@ -1488,7 +1536,7 @@ async function renderData() {
     </tr>`;
   }).join("");
   $("#dtEmpty").hidden = rows.length > 0;
-  $("#dtEmpty").textContent = active ? "Nothing matches these filters." : `Nothing recorded in ${rangeLabel(DF.range)}.`;
+  $("#dtEmpty").textContent = active ? "Nothing matches these filters." : `Nothing recorded in ${rangeLabel(DF.range)}. Expected something? Settings > Check my data shows what the server has.`;
   $(".dt-wrap").hidden = !rows.length;
   $("#dtMore").hidden = rows.length <= DF.limit;
   $("#dtMore").textContent = `Show more (${rows.length - shown.length} left)`;
@@ -1571,6 +1619,7 @@ function wireUI() {
   });
   $("#btnExport").addEventListener("click", exportCSV);
   $("#btnDeviceCopy").addEventListener("click", copyDeviceData);
+  $("#btnCheck").addEventListener("click", checkData);
   $("#btnSignOut").addEventListener("click", async () => {
     localStorage.removeItem("jotepap.mode");
     if (fbAuth) await fbAuth.authM.signOut(fbAuth.auth);
