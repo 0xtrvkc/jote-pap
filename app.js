@@ -243,7 +243,7 @@ async function boot() {
   });
   fbAuth = { auth, authM };
 
-  authM.getRedirectResult(auth).catch((e) => ($("#loginNote").textContent = e.message));
+  authM.getRedirectResult(auth).catch((e) => ($("#loginNote").textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code})`));
   authM.onAuthStateChanged(auth, (user) => {
     if (!user) return showLogin();
     S.user = user;
@@ -256,18 +256,31 @@ function showLogin() {
   $("#login").hidden = false;
 }
 
+const AUTH_HINTS = {
+  "auth/unauthorized-domain": "This site is not in Firebase > Authentication > Settings > Authorized domains.",
+  "auth/operation-not-allowed": "Google sign-in is not enabled in Firebase > Authentication > Sign-in method.",
+  "auth/popup-blocked": "The browser blocked the sign-in window. Trying a full-page sign-in instead.",
+  "auth/popup-closed-by-user": "The sign-in window closed before finishing.",
+  "auth/configuration-not-found": "Authentication is not set up yet: Firebase > Authentication > Get started.",
+  "auth/internal-error": "Firebase could not finish sign-in.",
+  "auth/network-request-failed": "No connection to Google. Check the internet and try again.",
+};
+
 async function googleSignIn() {
   if (!fbAuth) return;
   const { auth, authM } = fbAuth;
   const provider = new authM.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
+  const note = $("#loginNote");
+  note.textContent = "Opening Google sign-in...";
   // popup first: redirect sign-in is unreliable in Safari when the app and auth domains differ
   try {
     await authM.signInWithPopup(auth, provider);
+    note.textContent = "";
   } catch (e) {
-    if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
-    if (/popup/.test(e.code || "")) return authM.signInWithRedirect(auth, provider);
-    $("#loginNote").textContent = e.message;
+    console.error(e);
+    note.textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code || "no code"})`;
+    if (e.code === "auth/popup-blocked") return authM.signInWithRedirect(auth, provider);
   }
 }
 
