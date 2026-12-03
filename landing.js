@@ -16,7 +16,6 @@ export function runDemo() {
   const root = $("#landing"), phone = $(".ld-phone"), finger = $("#dmFinger");
   if (!phone || phone.dataset.on) return;
   phone.dataset.on = "1";
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const alive = () => !root.hidden;
   let left = DAY, spent = 0, month = MONTH;
 
@@ -46,8 +45,6 @@ export function runDemo() {
     li.innerHTML = `<i style="background:${COLORS[e.c]}"></i><span>${e.n}</span><b>${baht(e.a)}</b>`;
     $("#dmList").prepend(li);
   };
-
-  if (reduce) { SCRIPT.slice(0, 3).forEach((e) => { addLi(e); left -= e.a; spent += e.a; month -= e.a; }); paint(); return; }
 
   (async function loop() {
     for (;;) {

@@ -1,6 +1,6 @@
 /* =========================================================
    Landing page for first-time visitors. Same playground theme.
-   Every animation loops; all of them stop for reduced motion.
+   Every animation loops, even with reduced motion on.
    ========================================================= */
 .landing { position: relative; overflow-x: hidden; min-height: 100dvh; padding-bottom: 30px; }
 
@@ -250,8 +250,4 @@
 .ld-end .ld-fine a { color: var(--yellow); }
 .ld-foot { text-align: center; font-size: .8rem; color: var(--ink-3); margin-top: 28px; }
 
-@media (prefers-reduced-motion: reduce) {
-  .landing *, .landing *::before, .landing *::after { animation: none !important; transition: none !important; }
-  .art-chat .bb, .cal-l, .fx-row b { opacity: 1; }
-}
 @media (max-width: 899px) { .s2 { top: auto; bottom: 30%; } .s6 { display: none; } .sq { top: 210px; left: 60%; } }
