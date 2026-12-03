@@ -33,9 +33,12 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 
 ## Storage
 
+Data lives in Firebase **Realtime Database**: one live connection, so a change on one device shows on the others right away.
 Each month is one small record (a few KB), so a year of use is about 12 records.
 The app loads only the month you are looking at, the 5 before it (for the 6-month chart) and the current month, so it stays just as fast after years of use. The Data tab loads older months only when you pick a longer time range.
-The app files are kept on the phone (`sw.js`), so it opens instantly and works offline. After an update, the new version shows the next time you open the app.
+When you refresh, the app first shows what you saw last time (kept on the device), then swaps in the live data a moment later. Signing out removes that saved copy.
+The app files are fetched fresh each time and kept on the phone only for offline starts (`sw.js`), so an update shows on the next reload.
+Older copies that used Firestore move their entries to Realtime Database by themselves the first time you sign in. Nothing is deleted from Firestore.
 
 ---
 
@@ -93,17 +96,17 @@ Still in Authentication, open the **Settings** tab, then **Authorized domains**.
 **You should see:** Your domain is in the list.
 
 **Step 9. Make the notes box.**
-On the left, open **Build → Firestore Database** and press **Create database**. Pick a location near you, choose **production mode**, and press **Create**.
+On the left, open **Build → Realtime Database** and press **Create Database**. For the location pick **Singapore (asia-southeast1)**, then choose **Start in locked mode** and press **Enable**.
 Open the **Rules** tab, delete everything, and paste this, putting your own Gmail address in place of `YOUR_EMAIL@gmail.com`:
 
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == userId
-        && request.auth.token.email == "YOUR_EMAIL@gmail.com";
+```json
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid && auth.token.email === 'YOUR_EMAIL@gmail.com'",
+        ".write": "auth != null && auth.uid === $uid && auth.token.email === 'YOUR_EMAIL@gmail.com'"
+      }
     }
   }
 }
@@ -112,11 +115,12 @@ service cloud.firestore {
 Press **Publish**.
 **You should see:** It says the rules were published. Now only you can read or write your notes.
 Type your email only here in Firebase, never in your GitHub files, because GitHub files are public.
+At the top of the Data tab there is a link that starts with `https://` and ends with `firebasedatabase.app`. Copy it; you need it in Step 11.
 
 **Step 10. Get your app's keys.**
 Press the **gear** next to "Project Overview", then **Project settings**. Scroll to **Your apps** and press the **`</>`** (web) button. Name it `jote-pap` and press **Register app**.
 You will see a block that starts with `const firebaseConfig = {`. Keep this page open.
-**You should see:** You can see `apiKey`, `authDomain`, `projectId` and a few more lines.
+**You should see:** You can see `apiKey`, `authDomain`, `projectId`, `databaseURL` and a few more lines.
 These keys are fine to put in public. They only say which project to use; the rules from Step 9 are what keep your notes safe.
 
 **Step 11. Put the keys in your app.**
@@ -128,6 +132,7 @@ window.JOTE_CONFIG = {
     apiKey: "paste here",
     authDomain: "paste here",
     projectId: "paste here",
+    databaseURL: "paste the link from Step 9 here",
     storageBucket: "paste here",
     messagingSenderId: "paste here",
     appId: "paste here",

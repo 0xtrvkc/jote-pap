@@ -85,7 +85,7 @@ const pack = (e) => {
   return o;
 };
 const unpack = (m, id, o) => ({
-  id, cat: o.c, name: o.n, amount: o.a, date: `${m}-${pad(o.d)}`, ts: o.t, ...(o.k ? { tpl: true, tplKey: o.k } : {}),
+  id, cat: o.c, name: o.n, amount: o.a ?? null, date: `${m}-${pad(o.d)}`, ts: o.t, ...(o.k ? { tpl: true, tplKey: o.k } : {}),
 });
 const unpackMonth = (m, doc) => Object.entries(doc?.e || {}).map(([id, o]) => unpack(m, id, o));
 
@@ -188,52 +188,118 @@ function saveFailed(err) {
   toast(SAVE_HINTS[err?.code] || `Not saved: ${err?.code || err?.message || err}`);
 }
 
-class FirebaseStore extends MonthStore {
-  constructor(fb, db, user) { super(); this.fb = fb; this.db = db; this.user = user; }
-  label() { return `Signed in as ${this.user.email}`; }
-  ref(m) { return this.fb.doc(this.db, "users", this.user.uid, "months", m); }
-  metaRef() { return this.fb.doc(this.db, "users", this.user.uid, "meta", "main"); }
-  open(m) {
-    this.fb.onSnapshot(this.ref(m), (snap) => this.got(m, snap.exists() ? snap.data() : null),
-      (err) => {
-        console.error(err);
-        this.failed = err; this.readFailed = err; paintSync();
-        toast((err.code === "permission-denied"
-          ? `Can't read this account's data (${this.user.email}). Check it's the right Google account, or the Firestore rules.`
-          : "Can't read your data: " + err.code), null, null, 10000);
-        this.loading.get(m)?.done?.();   // stop waiting so the app still opens
-      });
+// Realtime Database, like Fade: one live connection, no on-device database to wait for.
+// The last data seen is kept in localStorage, so a refresh paints at once and the live data follows.
+class CloudStore extends MonthStore {
+  constructor(user) {
+    super();
+    this.cloud = true;
+    this.user = user;
+    this.waitList = new Set();
+    this.connected = new Promise((r) => (this.connect_ = r));
+    this.cacheKey = "jp:snap:" + user.uid;
+    try {
+      const c = JSON.parse(localStorage.getItem(this.cacheKey));
+      if (c) {
+        for (const [m, doc] of Object.entries(c.months || {})) { this.months.set(m, doc); for (const id in doc.e || {}) this.where.set(id, m); }
+        this.cachedMeta = c.meta || null;
+      }
+    } catch {}
   }
-  // read from the server when online, so a stale cache never re-adds template items
-  // only the server's answer counts: a cache that may be empty must never trigger seeding
+  label() { return `Signed in as ${this.user.email}`; }
+  connect(d, db) {
+    this.d = d; this.db = db;
+    // no answer from the database at all: most likely it hasn't been created yet
+    let up = false;
+    d.onValue(d.ref(db, ".info/connected"), (snap) => { if (snap.val()) up = true; });
+    setTimeout(() => {
+      if (up || !navigator.onLine) return;
+      this.readFailed = { code: "no-database" }; paintSync();
+      toast("Can't reach the Realtime Database. Firebase console > Build > Realtime Database: is it created (Singapore)?", null, null, 15000);
+    }, 10000);
+    this.waitList.forEach((m) => this.listen(m)); this.waitList.clear();
+    this.connect_();
+  }
+  path(m) { return `users/${this.user.uid}/months/${m}`; }
+  metaPath() { return `users/${this.user.uid}/meta`; }
+  open(m) {
+    if (this.months.has(m)) this.loading.get(m)?.done?.();   // painted from the saved copy; live data follows
+    if (this.db) this.listen(m); else this.waitList.add(m);
+  }
+  listen(m) {
+    this.d.onValue(this.d.ref(this.db, this.path(m)), (snap) => { this.readFailed = null; this.got(m, snap.val()); this.saveCache(); }, (err) => {
+      console.error(err);
+      this.failed = err; this.readFailed = err; paintSync();
+      toast(/permission/i.test(err.code || err.message) ? `Can't read this account's data (${this.user.email}). Check the Realtime Database rules.` : "Can't read your data: " + (err.code || err.message), null, null, 10000);
+      this.loading.get(m)?.done?.();
+    });
+  }
+  saveCache() {
+    clearTimeout(this.cacheT);
+    this.cacheT = setTimeout(() => {
+      try { localStorage.setItem(this.cacheKey, JSON.stringify({ months: Object.fromEntries(this.months), meta: S.meta })); } catch {}
+    }, 300);
+  }
+  // only the server's answer counts for seeding
   async fresh(m) {
-    try { const s = await this.fb.getDocFromServer(this.ref(m)); const d = s.exists() ? s.data() : {}; return { s: d.s || 0, e: d.e || {} }; }
+    await this.connected;
+    try { const v = (await this.d.get(this.d.ref(this.db, this.path(m)))).val() || {}; return { s: v.s || 0, e: v.e || {} }; }
     catch (err) { console.warn("seed skipped, server not reached", err); return null; }
   }
-  async write(m, changes, seeded) {
-    const e = {};
-    for (const [id, v] of Object.entries(changes)) e[id] = v || this.fb.deleteField();
-    const patch = seeded ? { s: 1, e } : { e };
-    // don't wait for the server: offline the write sits in the phone's cache and goes up later
-    return { local: false, synced: this.track(this.fb.setDoc(this.ref(m), patch, { merge: true })) };
+  write(m, changes, seeded) {
+    // show it at once, then send it; .synced says when the server has it
+    const doc = { s: this.months.get(m)?.s || 0, e: { ...(this.months.get(m)?.e || {}) } };
+    const patch = {};
+    for (const [id, v] of Object.entries(changes)) { patch["e/" + id] = v || null; if (v) doc.e[id] = v; else delete doc.e[id]; }
+    if (seeded) { patch.s = 1; doc.s = 1; }
+    this.got(m, doc); this.saveCache();
+    return { local: false, synced: this.track(this.connected.then(() => this.d.update(this.d.ref(this.db, this.path(m)), patch))) };
   }
-  // null = could not ask the server: then nothing is written back
   async loadMeta() {
-    try { const s = await this.fb.getDocFromServer(this.metaRef()); return s.exists() ? s.data() : {}; }
-    catch (err) {
-      console.warn("meta from server failed", err);
-      try { const s = await this.fb.getDocFromCache(this.metaRef()); return { ...s.data(), _cached: true }; } catch { return null; }
+    await this.connected;
+    try { return (await this.d.get(this.d.ref(this.db, this.metaPath()))).val() || {}; }
+    catch (err) { console.warn("meta from server failed", err); return this.cachedMeta ? { ...this.cachedMeta, _cached: true } : null; }
+  }
+  async setMeta(patch) {
+    await this.connected;
+    try { await this.d.update(this.d.ref(this.db, this.metaPath()), patch); this.saveCache(); } catch (err) { saveFailed(err); throw err; }
+  }
+  async allMonths() { await this.connected; return (await this.d.get(this.d.ref(this.db, `users/${this.user.uid}/months`))).val() || {}; }
+  async all() { return Object.entries(await this.allMonths()).flatMap(([m, doc]) => unpackMonth(m, doc)); }
+  async serverReport() { return Object.entries(await this.allMonths()).map(([m, doc]) => [m, Object.keys(doc?.e || {}).length]).sort(); }
+  forget() { localStorage.removeItem(this.cacheKey); }
+}
+
+// One-time move from the old Firestore database. Adds what is missing, never deletes, and is safe to run again.
+async function moveFromFirestore(store, app, cfgVer) {
+  const meta = S.meta;
+  if (meta.movedFromFirestore) return;
+  try {
+    const fs = await import(`https://www.gstatic.com/firebasejs/${cfgVer}/firebase-firestore.js`);
+    const fdb = fs.getFirestore(app);
+    const uid = store.user.uid;
+    const [monthsSnap, metaSnap] = await Promise.all([
+      fs.getDocsFromServer(fs.collection(fdb, "users", uid, "months")),
+      fs.getDocFromServer(fs.doc(fdb, "users", uid, "meta", "main")),
+    ]);
+    let n = 0;
+    for (const d of monthsSnap.docs) {
+      const old = d.data() || {}, have = (await store.fresh(d.id)) || { s: 0, e: {} };
+      const add = {};
+      const keys = new Set(Object.values(have.e).map((o) => o.k).filter(Boolean));
+      for (const [id, o] of Object.entries(old.e || {})) if (!have.e[id] && !(o.k && keys.has(o.k))) { add[id] = o; n++; }
+      if (Object.keys(add).length || (old.s && !have.s)) await store.write(d.id, add, old.s && !have.s).synced;
     }
-  }
-  async setMeta(patch) { try { await this.fb.setDoc(this.metaRef(), patch, { merge: true }); } catch (err) { saveFailed(err); throw err; } }
-  // straight from the server: which months exist and how many entries each has
-  async serverReport() {
-    const snap = await this.fb.getDocsFromServer(this.fb.collection(this.db, "users", this.user.uid, "months"));
-    return snap.docs.map((d) => [d.id, Object.keys(d.data()?.e || {}).length]).sort();
-  }
-  async all() {
-    const snap = await this.fb.getDocs(this.fb.collection(this.db, "users", this.user.uid, "months"));
-    return snap.docs.flatMap((d) => unpackMonth(d.id, d.data()));
+    const om = metaSnap.exists() ? metaSnap.data() : {};
+    const metaPatch = { movedFromFirestore: Date.now() };
+    if (om.template && !meta.templateSet) { metaPatch.template = om.template; metaPatch.templateSet = 1; }
+    if (om.startMonth && (!meta.startMonth || om.startMonth < meta.startMonth)) metaPatch.startMonth = om.startMonth;
+    await store.setMeta(metaPatch);
+    Object.assign(S.meta, metaPatch);
+    if (n) toast(`Moved ${n} entr${n === 1 ? "y" : "ies"} to the new faster database`, null, null, 5000);
+    render();
+  } catch (err) {
+    console.warn("move from Firestore not finished, will retry next time", err);
   }
 }
 
@@ -279,18 +345,23 @@ async function boot() {
     return;
   }
 
+  // Signed in last time on this device: show the saved copy now, connect in the background
+  let early = null;
+  try {
+    const last = JSON.parse(localStorage.getItem("jp:last"));
+    if (last?.uid && localStorage.getItem("jp:snap:" + last.uid)) { S.user = last; early = new CloudStore(last); start(early); }
+  } catch {}
+
   $("#bootMsg").textContent = "Loading sign-in...";
   const base = `https://www.gstatic.com/firebasejs/${FB_VER}`;
-  const [appM, authM, fsM] = await Promise.all([
+  const [appM, authM, dbM] = await Promise.all([
     import(`${base}/firebase-app.js`),
     import(`${base}/firebase-auth.js`),
-    import(`${base}/firebase-firestore.js`),
+    import(`${base}/firebase-database.js`),
   ]);
   const app = appM.initializeApp(cfg.firebase);
   const auth = authM.getAuth(app);
-  const db = fsM.initializeFirestore(app, {
-    localCache: fsM.persistentLocalCache({ tabManager: fsM.persistentMultipleTabManager() }),
-  });
+  const db = dbM.getDatabase(app);
   fbAuth = { auth, authM };
   $("#bootMsg").textContent = "Checking your account...";
 
@@ -304,9 +375,19 @@ async function boot() {
   }, 6000);
   authM.onAuthStateChanged(auth, (user) => {
     answered = true;
-    if (!user) { $("#loginNote").textContent = $("#ldNote").textContent = ""; return showLogin(); }
+    if (!user) {
+      if (early) { early.forget(); localStorage.removeItem("jp:last"); return location.reload(); }
+      $("#loginNote").textContent = $("#ldNote").textContent = "";
+      return showLogin();
+    }
+    const who = { uid: user.uid, email: user.email, displayName: user.displayName, photoURL: user.photoURL };
+    localStorage.setItem("jp:last", JSON.stringify(who));
+    if (early && early.user.uid !== user.uid) { early.forget(); return location.reload(); }
     S.user = user;
-    start(new FirebaseStore(fsM, db, user));
+    const store = early || new CloudStore(who);
+    store.user = who; store.app = app;
+    store.connect(dbM, db);
+    if (!early) start(store); else setAvatar();
   });
 }
 
@@ -377,8 +458,10 @@ async function start(store) {
   try { const d = JSON.parse(localStorage.getItem("jp:draft")); if (d) { $("#fName").value = d.n || ""; $("#fAmt").value = d.a || ""; if (d.c && CAT[d.c]) selectCat(d.c); } } catch {}
 
   store.onChange((list) => { S.entries = list; render(); });
+  if (store.cachedMeta) { S.meta = { ...store.cachedMeta }; S.entries = []; store.emit(); }
   await store.watch(neededMonths());
   const meta = await store.loadMeta();
+  if (store.cloud && meta && !meta._cached && store.app) { S.meta = { ...meta }; await moveFromFirestore(store, store.app, FB_VER); Object.assign(meta, S.meta); }
   // write defaults only when the server said there is nothing yet; never on a failed or cached read
   const sure = meta && !meta._cached;
   S.meta = meta ? { ...meta } : {};
@@ -388,7 +471,7 @@ async function start(store) {
   if (sure) await ensureSeeded(monthOf(todayKey()));
   render();
   // entries made in "Try it now" mode on this device are not in the account: point to them once
-  if (store instanceof FirebaseStore && !localStorage.getItem("jp:copied") && !sessionStorage.getItem("jp:copyHint") && deviceMonths().length) {
+  if (store.cloud && !localStorage.getItem("jp:copied") && !sessionStorage.getItem("jp:copyHint") && deviceMonths().length) {
     sessionStorage.setItem("jp:copyHint", "1");
     toast(`This device has entries from "Try it now" mode`, "Show", openSheet, 10000);
   }
@@ -694,7 +777,7 @@ function setEnt(id, st) {
 // Whole-app status: always visible in the chat header.
 function paintSync() {
   if (!S.store) return;
-  const st = S.store, cloud = st instanceof FirebaseStore;
+  const st = S.store, cloud = !!st.cloud;
   const [cls, txt] = st.readFailed ? ["bad", "Can't read account"] : st.failed ? ["bad", "Not saved"]
     : st.inflight && !navigator.onLine ? ["wait", "Offline · on phone, will sync"]
     : st.inflight ? ["wait", "Saving"]
@@ -1340,7 +1423,7 @@ function deviceMonths() {
 }
 function paintDeviceCopy() {
   const box = $("#deviceCopy");
-  const ms = S.store instanceof FirebaseStore ? deviceMonths() : [];
+  const ms = S.store.cloud ? deviceMonths() : [];
   const n = ms.reduce((a, [, e]) => a + Object.keys(e).length, 0);
   box.hidden = !n;
   if (!n) return;
@@ -1351,7 +1434,7 @@ function paintDeviceCopy() {
 async function checkData() {
   const out = $("#checkOut");
   out.hidden = false;
-  if (!(S.store instanceof FirebaseStore)) {
+  if (!S.store.cloud) {
     const ms = deviceMonths();
     out.textContent = ms.length ? `On this device: ${ms.map(([m, e]) => `${monthName(m)} ${Object.keys(e).length}`).join(", ")}.` : "No entries on this device.";
     return;
@@ -1622,6 +1705,7 @@ function wireUI() {
   $("#btnCheck").addEventListener("click", checkData);
   $("#btnSignOut").addEventListener("click", async () => {
     localStorage.removeItem("jotepap.mode");
+    S.store?.forget?.(); localStorage.removeItem("jp:last");   // no saved copy left behind after signing out
     if (fbAuth) await fbAuth.authM.signOut(fbAuth.auth);
     location.reload();
   });
