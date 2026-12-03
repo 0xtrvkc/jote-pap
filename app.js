@@ -169,6 +169,17 @@ class LocalStore extends MonthStore {
   }
 }
 
+// A write the server refused is rolled back on the device, so say so loudly instead of failing quietly.
+const SAVE_HINTS = {
+  "permission-denied": "Not saved: Firestore rules block this account. Firebase > Firestore > Rules.",
+  "not-found": "Not saved: no Firestore database yet. Firebase > Firestore > Create database.",
+  "unauthenticated": "Not saved: signed out. Sign in again.",
+};
+function saveFailed(err) {
+  console.error(err);
+  toast(SAVE_HINTS[err?.code] || `Not saved: ${err?.code || err?.message || err}`);
+}
+
 class FirebaseStore extends MonthStore {
   constructor(fb, db, user) { super(); this.fb = fb; this.db = db; this.user = user; }
   label() { return `Signed in as ${this.user.email}`; }
@@ -187,10 +198,11 @@ class FirebaseStore extends MonthStore {
     const e = {};
     for (const [id, v] of Object.entries(changes)) e[id] = v || this.fb.deleteField();
     const patch = seeded ? { s: 1, e } : { e };
-    await this.fb.setDoc(this.ref(m), patch, { merge: true });
+    try { await this.fb.setDoc(this.ref(m), patch, { merge: true }); }
+    catch (err) { saveFailed(err); throw err; }
   }
   async loadMeta() { const s = await this.fb.getDoc(this.metaRef()); return s.exists() ? s.data() : {}; }
-  async setMeta(patch) { await this.fb.setDoc(this.metaRef(), patch, { merge: true }); }
+  async setMeta(patch) { try { await this.fb.setDoc(this.metaRef(), patch, { merge: true }); } catch (err) { saveFailed(err); throw err; } }
   async all() {
     const snap = await this.fb.getDocs(this.fb.collection(this.db, "users", this.user.uid, "months"));
     return snap.docs.flatMap((d) => unpackMonth(d.id, d.data()));
@@ -313,6 +325,8 @@ async function start(store) {
   if (!started) { started = true; wireUI(); }
   renderCats();
   $("#fDate").value = todayKey();
+  // half-typed entry survives a refresh until it is added
+  try { const d = JSON.parse(localStorage.getItem("jp:draft")); if (d) { $("#fName").value = d.n || ""; $("#fAmt").value = d.a || ""; if (d.c && CAT[d.c]) selectCat(d.c); } } catch {}
 
   store.onChange((list) => { S.entries = list; render(); });
   await store.watch(neededMonths());
@@ -477,7 +491,7 @@ function renderChat() {
   $("#chatSub").textContent = `${list.length} items${blanks ? ` · ${blanks} to fill` : ""}`;
   $("#chatSum").innerHTML = `<span>In <b>${fmt(st.income, { dec: 0 })}</b></span><span>Fixed <b>${fmt(st.fixed, { dec: 0 })}</b></span><span>Saved <b>${fmt(st.saving, { dec: 0 })}</b></span><span class="pool">Spendable <b>${fmt(st.pool, { dec: 0 })}</b></span>`;
   // keep focus and typing if the user is mid-edit when a sync arrives
-  const act = document.activeElement, keep = act && act.closest?.("#chatList") ? [act.dataset.id, act.dataset.f, act.value] : null;
+  const act = document.activeElement, keep = act && act.closest?.("#chatList") ? [act.dataset.id, act.dataset.f, act.value, act.selectionStart, act.selectionEnd] : null;
   let lastCat = "";
   $("#chatList").innerHTML = list.length ? list.map((e) => {
     const head = e.cat !== lastCat ? `<li class="chat-day">${CAT[e.cat].label}</li>` : "";
@@ -492,7 +506,7 @@ function renderChat() {
   }).join("") : `<li class="chat-empty">Nothing yet for ${monthName(m)}. Add rent, bills or salary below.</li>`;
   if (keep) {
     const el = $(`#chatList [data-id="${keep[0]}"][data-f="${keep[1]}"]`);
-    if (el) { el.value = keep[2]; el.focus(); }
+    if (el) { el.value = keep[2]; el.focus(); try { el.setSelectionRange(keep[3], keep[4]); } catch {} }
   }
 }
 // The round button can be dragged like a chat head; it snaps to the nearest side and remembers where it was.
@@ -540,20 +554,32 @@ async function chatGo(m) {
   renderChat();
   $("#chatList").scrollTop = 0;
 }
-async function chatSave(inp) {
+// Save while typing (short pause), and right away if the page is closed or refreshed.
+const chatTimers = new Map();
+function chatSoon(inp) {
+  clearTimeout(chatTimers.get(inp.dataset.id + inp.dataset.f));
+  chatTimers.set(inp.dataset.id + inp.dataset.f, setTimeout(() => chatSave(inp, true), 500));
+}
+function chatFlush() {
+  chatTimers.forEach((t) => clearTimeout(t)); chatTimers.clear();
+  const a = document.activeElement;
+  if (a?.dataset?.f && a.closest("#chatList")) chatSave(a, true);
+}
+async function chatSave(inp, quiet) {
+  chatTimers.delete(inp.dataset.id + inp.dataset.f);
   const e = S.entries.find((x) => x.id === inp.dataset.id);
   if (!e) return;
   if (inp.dataset.f === "name") {
     const n = inp.value.trim();
-    if (n && n !== e.name) { await S.store.update(e.id, { name: n }); toast("Saved"); }
-    else inp.value = e.name;
+    if (n && n !== e.name) { await S.store.update(e.id, { name: n }); if (!quiet) toast("Saved"); }
+    else if (!quiet) inp.value = e.name;
     return;
   }
   const raw = inp.value.trim();
   const v = raw === "" ? null : parseAmount(raw);
-  if (v !== null && !Number.isFinite(v)) { shake(inp); inp.value = e.amount ?? ""; return; }
+  if (v !== null && !Number.isFinite(v)) { if (!quiet) { shake(inp); inp.value = e.amount ?? ""; } return; }
   const val = v === null ? null : Math.abs(v);
-  if (val !== e.amount) { await S.store.update(e.id, { amount: val }); toast("Saved"); }
+  if (val !== e.amount) { await S.store.update(e.id, { amount: val }); if (!quiet) toast("Saved"); }
 }
 async function chatAdd(ev) {
   ev.preventDefault();
@@ -1103,6 +1129,7 @@ async function submitForm(ev) {
     if (monthOf(date) !== S.view) await ensureSeeded(monthOf(date));
     toast(`${CAT[S.cat].label} ${fmt(entry.amount)} added`, "Undo", () => S.store.remove(id));
     $("#fName").value = ""; $("#fAmt").value = "";
+    localStorage.removeItem("jp:draft");
     $("#fDate").value = todayKey();
     if (matchMedia("(pointer:fine)").matches) $("#fName").focus();
     else document.activeElement?.blur?.();
@@ -1267,6 +1294,15 @@ function wireUI() {
     $("#chatCats").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
   });
   $("#chatList").addEventListener("change", (e) => { if (e.target.dataset.f) chatSave(e.target); });
+  ["#fName", "#fAmt"].forEach((q) => $(q).addEventListener("input", () => {
+    if (S.editing) return;
+    const n = $("#fName").value, a = $("#fAmt").value;
+    if (n || a) localStorage.setItem("jp:draft", JSON.stringify({ n, a, c: S.cat }));
+    else localStorage.removeItem("jp:draft");
+  }));
+  $("#chatList").addEventListener("input", (e) => { if (e.target.dataset.f) chatSoon(e.target); });
+  addEventListener("pagehide", chatFlush);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) chatFlush(); });
   $("#chatList").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.f) { e.preventDefault(); e.target.blur(); } });
   $("#chatList").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-cdel]"); if (!b) return;
