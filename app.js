@@ -259,6 +259,7 @@ async function boot() {
     return;
   }
 
+  $("#bootMsg").textContent = "Loading sign-in...";
   const base = `https://www.gstatic.com/firebasejs/${FB_VER}`;
   const [appM, authM, fsM] = await Promise.all([
     import(`${base}/firebase-app.js`),
@@ -271,6 +272,7 @@ async function boot() {
     localCache: fsM.persistentLocalCache({ tabManager: fsM.persistentMultipleTabManager() }),
   });
   fbAuth = { auth, authM };
+  $("#bootMsg").textContent = "Checking your account...";
 
   authM.getRedirectResult(auth).catch((e) => ($("#loginNote").textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code})`));
   authM.onAuthStateChanged(auth, (user) => {
@@ -282,6 +284,7 @@ async function boot() {
 
 // First-time visitors get the landing page; anyone who has used the app on this device gets the plain sign-in card.
 function showLogin() {
+  $("#boot").hidden = true;
   $("#app").hidden = true;
   const landing = TOUR || !localStorage.getItem("jotepap.seen");
   $("#landing").hidden = !landing;
@@ -326,6 +329,7 @@ let started = false;
 async function start(store) {
   S.store = store;
   localStorage.setItem("jotepap.seen", "1");
+  $("#boot").hidden = true;
   $("#login").hidden = true;
   $("#landing").hidden = true;
   $("#app").hidden = false;

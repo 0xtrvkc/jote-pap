@@ -26,6 +26,20 @@
   <link rel="stylesheet" href="landing.css" />
 </head>
 <body>
+  <!-- ============ OPENING (shown until the app decides what to show; never a blank page) ============ -->
+  <section id="boot" class="login">
+    <div class="login-card">
+      <img src="icons/favicon.svg" alt="" class="login-logo" width="96" height="96" />
+      <h1 class="brand-lg">Jote Pap</h1>
+      <p class="brand-th">จดแป๊ป</p>
+      <p id="bootMsg" class="login-sub" role="status" aria-live="polite">Opening...</p>
+      <p id="bootErr" class="login-note" hidden></p>
+      <button id="bootRetry" class="btn btn-google" type="button" hidden>Try again</button>
+      <button id="bootReset" class="btn btn-ghost" type="button" hidden>Reload fresh copy</button>
+      <p id="bootResetNote" class="login-note" hidden>Gets the newest app files. Your money data stays where it is.</p>
+    </div>
+  </section>
+
   <!-- ============ LOGIN ============ -->
   <section id="login" class="login" hidden>
     <div class="login-card">
@@ -437,6 +451,28 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <script>
+    // If the app is still on "Opening..." after a while, or a script broke, say so and offer a way out.
+    (function () {
+      var $ = function (id) { return document.getElementById(id); };
+      var stuck = function (why) {
+        if ($("boot").hidden) return;
+        $("bootMsg").textContent = why;
+        $("bootRetry").hidden = $("bootReset").hidden = $("bootResetNote").hidden = false;
+      };
+      var err = function (m) { if ($("boot").hidden || !m) return; $("bootErr").hidden = false; $("bootErr").textContent = String(m).slice(0, 300); stuck("Something went wrong while opening."); };
+      window.addEventListener("error", function (e) { err(e.message || (e.target && e.target.src && "Could not load " + e.target.src)); }, true);
+      window.addEventListener("unhandledrejection", function (e) { err(e.reason && (e.reason.message || e.reason)); });
+      setTimeout(function () { stuck("Still opening. The connection may be slow."); }, 8000);
+      $("bootRetry").onclick = function () { location.reload(); };
+      $("bootReset").onclick = function () {
+        var jobs = [];
+        if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }));
+        if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
+        Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+      };
+    })();
+  </script>
   <script src="config.js"></script>
   <script type="module" src="app.js"></script>
 </body>
