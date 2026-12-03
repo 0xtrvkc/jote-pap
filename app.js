@@ -267,22 +267,14 @@ async function boot() {
     import(`${base}/firebase-firestore.js`),
   ]);
   const app = appM.initializeApp(cfg.firebase);
-  // Read the sign-in saved on this device only. getAuth() would also load Google's sign-in frame before
-  // answering (always on Safari and phones); if that frame is slow or blocked the app waits forever.
-  // The frame is loaded only when someone presses "Sign in with Google".
-  const auth = authM.initializeAuth(app, { persistence: [authM.indexedDBLocalPersistence, authM.browserLocalPersistence] });
+  const auth = authM.getAuth(app);
   const db = fsM.initializeFirestore(app, {
     localCache: fsM.persistentLocalCache({ tabManager: fsM.persistentMultipleTabManager() }),
   });
   fbAuth = { auth, authM };
   $("#bootMsg").textContent = "Checking your account...";
 
-  // came back from a full-page Google sign-in: finish it
-  if (sessionStorage.getItem("jp:redirect")) {
-    sessionStorage.removeItem("jp:redirect");
-    authM.getRedirectResult(auth, authM.browserPopupRedirectResolver)
-      .catch((e) => ($("#loginNote").textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code})`));
-  }
+  authM.getRedirectResult(auth).catch((e) => ($("#loginNote").textContent = $("#ldNote").textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code})`));
   let answered = false;
   // if the account check is slow, show the sign-in card anyway; a late "signed in" still opens the app
   setTimeout(() => {
@@ -316,6 +308,8 @@ const AUTH_HINTS = {
   "auth/configuration-not-found": "Authentication is not set up yet: Firebase > Authentication > Get started.",
   "auth/internal-error": "Firebase could not finish sign-in.",
   "auth/network-request-failed": "No connection to Google. Check the internet and try again.",
+  "auth/cancelled-popup-request": "Another sign-in window was already open. Try again.",
+  "auth/web-storage-unsupported": "This browser blocks the storage Google sign-in needs (private mode or blocked cookies).",
 };
 
 async function googleSignIn() {
@@ -325,14 +319,20 @@ async function googleSignIn() {
   provider.setCustomParameters({ prompt: "select_account" });
   const note = $("#landing").hidden ? $("#loginNote") : $("#ldNote");
   note.textContent = "Opening Google sign-in...";
+  // if Google never answers, say so instead of showing "Opening..." for ever
+  const slow = setTimeout(() => {
+    if (!$("#app").hidden) return;
+    note.textContent = "Google sign-in didn't come back. Close any Google window, allow pop-ups for this site, and try again.";
+  }, 30000);
   // popup first: redirect sign-in is unreliable in Safari when the app and auth domains differ
   try {
-    await authM.signInWithPopup(auth, provider, authM.browserPopupRedirectResolver);
+    await authM.signInWithPopup(auth, provider);
     note.textContent = "";
   } catch (e) {
     console.error(e);
+    clearTimeout(slow);
     note.textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code || "no code"})`;
-    if (e.code === "auth/popup-blocked") { sessionStorage.setItem("jp:redirect", "1"); return authM.signInWithRedirect(auth, provider, authM.browserPopupRedirectResolver); }
+    if (e.code === "auth/popup-blocked") return authM.signInWithRedirect(auth, provider);
   }
 }
 
