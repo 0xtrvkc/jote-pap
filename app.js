@@ -195,7 +195,14 @@ class FirebaseStore extends MonthStore {
   metaRef() { return this.fb.doc(this.db, "users", this.user.uid, "meta", "main"); }
   open(m) {
     this.fb.onSnapshot(this.ref(m), (snap) => this.got(m, snap.exists() ? snap.data() : null),
-      (err) => toast("Sync error: " + err.code));
+      (err) => {
+        console.error(err);
+        this.failed = err; this.readFailed = err; paintSync();
+        toast((err.code === "permission-denied"
+          ? `Can't read this account's data (${this.user.email}). Check it's the right Google account, or the Firestore rules.`
+          : "Can't read your data: " + err.code), null, null, 10000);
+        this.loading.get(m)?.done?.();   // stop waiting so the app still opens
+      });
   }
   // read from the server when online, so a stale cache never re-adds template items
   async fresh(m) {
@@ -363,6 +370,11 @@ async function start(store) {
   if (!S.meta.startMonth) { S.meta.startMonth = monthOf(todayKey()); await store.setMeta({ startMonth: S.meta.startMonth }); }
   await ensureSeeded(monthOf(todayKey()));
   render();
+  // entries made in "Try it now" mode on this device are not in the account: point to them once
+  if (store instanceof FirebaseStore && !localStorage.getItem("jp:copied") && !sessionStorage.getItem("jp:copyHint") && deviceMonths().length) {
+    sessionStorage.setItem("jp:copyHint", "1");
+    toast(`This device has entries from "Try it now" mode`, "Show", openSheet, 10000);
+  }
 }
 
 function setAvatar() {
@@ -661,7 +673,7 @@ function setEnt(id, st) {
 function paintSync() {
   if (!S.store) return;
   const st = S.store, cloud = st instanceof FirebaseStore;
-  const [cls, txt] = st.failed ? ["bad", "Not saved"]
+  const [cls, txt] = st.readFailed ? ["bad", "Can't read account"] : st.failed ? ["bad", "Not saved"]
     : st.inflight && !navigator.onLine ? ["wait", "Offline · on phone, will sync"]
     : st.inflight ? ["wait", "Saving"]
     : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["local", "Device only · Sign in"];
@@ -1289,19 +1301,59 @@ async function fill(id, val) {
 function shake(el) { el.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 220 }); }
 
 let toastT;
-function toast(msg, action, fn) {
+function toast(msg, action, fn, ms) {
   const t = $("#toast");
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button">${esc(action)}</button>` : ""}`;
   if (action) t.querySelector("button").onclick = () => { fn(); t.classList.remove("on"); };
   t.classList.add("on");
   clearTimeout(toastT);
-  toastT = setTimeout(() => t.classList.remove("on"), action ? 4500 : 1800);
+  toastT = setTimeout(() => t.classList.remove("on"), ms || (action ? 4500 : 1800));
 }
 
 /* ---------- Settings ---------- */
+function deviceMonths() {
+  return Object.keys(localStorage).filter((k) => /^jp:\d{4}-\d{2}$/.test(k)).map((k) => k.slice(3)).sort()
+    .map((m) => { try { return [m, JSON.parse(localStorage.getItem("jp:" + m))?.e || {}]; } catch { return [m, {}]; } })
+    .filter(([, e]) => Object.keys(e).length);
+}
+function paintDeviceCopy() {
+  const box = $("#deviceCopy");
+  const ms = S.store instanceof FirebaseStore ? deviceMonths() : [];
+  const n = ms.reduce((a, [, e]) => a + Object.keys(e).length, 0);
+  box.hidden = !n;
+  if (!n) return;
+  const done = localStorage.getItem("jp:copied");
+  $("#deviceCopyTxt").textContent = `This device also has ${n} entr${n === 1 ? "y" : "ies"} saved in "Try it now" mode (${monthName(ms[0][0])}${ms.length > 1 ? " – " + monthName(ms[ms.length - 1][0]) : ""}). `
+    + (done ? "You copied them into your account before; copying again skips entries already there." : "They are not in your account yet.");
+}
+async function copyDeviceData() {
+  const ms = deviceMonths();
+  if (!ms.length || !confirm("Copy this device's \"Try it now\" entries into your Google account? Nothing is deleted.")) return;
+  let added = 0;
+  for (const [m, e] of ms) {
+    await S.store.watch([m]);
+    const have = S.store.months.get(m)?.e || {};
+    const keys = new Set(Object.values(have).map((o) => o.k).filter(Boolean));
+    const same = (o) => `${o.c}|${(o.n || "").trim().toLowerCase()}|${o.a ?? ""}|${o.d}`;
+    const seen = new Set(Object.values(have).map(same));
+    const changes = {};
+    for (const [id, o] of Object.entries(e)) {
+      // skip: already there, that month already has this bill, or the same entry was typed in both places
+      if (have[id] || (o.k && keys.has(o.k)) || seen.has(same(o))) continue;
+      changes[id] = o;
+    }
+    if (Object.keys(changes).length) { added += Object.keys(changes).length; await S.store.write(m, changes); }
+  }
+  localStorage.setItem("jp:copied", String(Date.now()));
+  toast(added ? `Copied ${added} entr${added === 1 ? "y" : "ies"} into your account` : "Everything was already in your account");
+  paintDeviceCopy();
+  render();
+}
+
 function openSheet() {
   $("#whoami").textContent = S.store.label();
   $("#localNote").hidden = !(S.store instanceof LocalStore);
+  paintDeviceCopy();
   renderTpl(S.meta.template || []);
   $("#sheet").hidden = false; $("#sheetBg").hidden = false;
 }
@@ -1518,6 +1570,7 @@ function wireUI() {
     toast(n ? `Added ${n} item${n > 1 ? "s" : ""} to ${monthName(S.view)}` : "Nothing missing");
   });
   $("#btnExport").addEventListener("click", exportCSV);
+  $("#btnDeviceCopy").addEventListener("click", copyDeviceData);
   $("#btnSignOut").addEventListener("click", async () => {
     localStorage.removeItem("jotepap.mode");
     if (fbAuth) await fbAuth.authM.signOut(fbAuth.auth);
