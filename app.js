@@ -157,7 +157,7 @@ class LocalStore extends MonthStore {
       localStorage.removeItem("jotepap.v1");
     }
   }
-  label() { return "Saved on this device only"; }
+  label() { return "Try it now mode: saved on this device only"; }
   read(m) { return JSON.parse(localStorage.getItem("jp:" + m) || "null"); }
   open(m) { this.got(m, this.read(m)); }
   async fresh(m) { return this.months.get(m); }
@@ -639,8 +639,11 @@ function paintSync() {
   const [cls, txt] = st.failed ? ["bad", "Not saved"]
     : st.inflight && !navigator.onLine ? ["wait", "Offline · on phone, will sync"]
     : st.inflight ? ["wait", "Saving"]
-    : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["ok", "Saved on phone"];
-  document.querySelectorAll(".js-sync").forEach((el) => { el.className = "sync js-sync " + cls; el.textContent = txt; });
+    : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["local", "This device only · Sign in"];
+  document.querySelectorAll(".js-sync").forEach((el) => {
+    el.className = "sync js-sync " + cls; el.textContent = txt;
+    if (cloud) { el.removeAttribute("role"); el.removeAttribute("tabindex"); } else { el.setAttribute("role", "button"); el.tabIndex = 0; }
+  });
 }
 async function chatAdd(ev) {
   ev.preventDefault();
@@ -1254,6 +1257,7 @@ function toast(msg, action, fn) {
 /* ---------- Settings ---------- */
 function openSheet() {
   $("#whoami").textContent = S.store.label();
+  $("#localNote").hidden = !(S.store instanceof LocalStore);
   renderTpl(S.meta.template || []);
   $("#sheet").hidden = false; $("#sheetBg").hidden = false;
 }
@@ -1400,11 +1404,24 @@ function wireUI() {
   });
 }
 
+// Local ("Try it now") mode -> back to the sign-in card, so this device can use the synced account
+function toGoogle() {
+  chatFlush();
+  localStorage.removeItem("jotepap.mode");
+  location.reload();
+}
+document.addEventListener("click", (e) => { if (e.target.closest(".js-to-google, .js-sync.local")) toGoogle(); });
+document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".js-sync.local")) { e.preventDefault(); toGoogle(); } });
+
 $("#btnGoogle").addEventListener("click", googleSignIn);
 $("#btnLocal").addEventListener("click", startLocal);
 $("#landing").addEventListener("click", (e) => {
   const b = e.target.closest("[data-go]"); if (!b) return;
   if (TOUR) { location.href = location.pathname; return; }   // previewing: go back to the app
+  if (b.dataset.go === "open") {
+    if (!fbAuth) return startLocal();
+    $("#landing").hidden = true; $("#login").hidden = false; return;
+  }
   if (b.dataset.go === "google") {
     if (fbAuth) googleSignIn(); else $("#ldNote").textContent = "Google sign-in is not set up on this copy. Use \"Try it now\" instead.";
   } else startLocal();

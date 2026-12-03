@@ -65,7 +65,7 @@
 
     <nav class="ld-nav">
       <span class="ld-brand"><img src="icons/favicon.svg" alt="" width="36" height="36" /><b>Jote Pap</b><small>จดแป๊ป</small></span>
-      <button class="btn sm ld-go" data-go="local" type="button">Open the app</button>
+      <button class="btn sm ld-go" data-go="open" type="button">Open the app</button>
     </nav>
 
     <header class="ld-hero">
@@ -434,6 +434,10 @@
       <button class="icon-btn" id="btnCloseSheet" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
     </div>
     <p class="muted" id="whoami"></p>
+    <div class="row" id="localNote" hidden>
+      <p class="muted small">Entries stay on this device only and don't show up on your other devices.</p>
+      <button class="btn btn-google sm wide js-to-google" type="button">Sign in with Google to sync</button>
+    </div>
     <h3>Monthly template</h3>
     <p class="muted small">Added automatically at the start of every month. Leave an amount empty to fill it in later (like water and electricity).</p>
     <div id="tplRows"></div>
