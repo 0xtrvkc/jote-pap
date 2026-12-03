@@ -9,12 +9,19 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 - **Phone first.** The yellow box shows what you can still spend today. Add an entry in two taps: a category, then the amount. Names you use often come back as one-tap buttons, and amounts accept sums like `45+30`.
 - **Fixed & income chat.** The round yellow button holds rent, bills, salary and savings, shown as chat bubbles. Tap a number to change it, add or remove lines, and use the arrows to switch months. It always opens on the current month, and the red dot counts bills still waiting for an amount.
 - **Monthly template.** Fixed costs and salary are added on the 1st of each month. Water and electricity start blank so you can fill them in. Edit the template with the gear in the chat, or by tapping your avatar.
-- **Insights desk.** On a computer it sits beside the entry panel; on a phone it is the Insights tab. It covers:
+- **Four sections.** On a phone, the bar at the bottom switches between **Today** (summary, add form and today's list), **Month**, **Data** and **Insights**. On a computer, Today stays on the left and a switch above the right side picks Month, Data or Insights.
+- **Data table.** Every entry in one table: Date, Name, Category and Amount.
+  - Tap a column title to sort, tap again to reverse.
+  - Filter by name, category, "Blank only" (bills still to fill in) and time range: the month in the top bar, the last 3 months, that year, or all time.
+  - The line above the table totals what you see: rows, spent, income, fixed and saving.
+  - Tap a row to edit or delete it; on a phone you come back to the table after saving.
+  - **Export CSV** downloads exactly the rows you see.
+- **Insights desk.** On a computer it is the right side's default view; on a phone it is the Insights tab. It covers:
   - Pace, burn rate, month-end projection and runway.
   - Daily spend against the plan, with a 7-day average. Tap a day to list what was bought.
   - Categories against last month, a weekday profile, 6-month history and top items.
   - A deep dive: chance of finishing the month above zero, expected month-end balance with a 90% range, mean and standard deviation per day, a histogram, outlier days, a 60-day band and a 6-month calendar heatmap.
-- **Fix mistakes.** Tap any entry to edit it, and × deletes it with an undo. A negative amount in Etc. (`-50`) puts money back to correct what's left.
+- **Fix mistakes.** Tap any entry to edit it; while editing there is also a Delete button. × deletes it with an undo. A negative amount in Etc. (`-50`) puts money back to correct what's left.
 - **Landing page.** First-time visitors see an animated page explaining the app. Anyone who has already used the app on that device goes straight in. To preview the landing page yourself, open `?tour`, for example <https://0xtrvkc.github.io/jote-pap/?tour>.
 
 ## How the numbers work
@@ -27,7 +34,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 ## Storage
 
 Each month is one small record (a few KB), so a year of use is about 12 records.
-The app loads only the month you are looking at, the 5 before it (for the 6-month chart) and the current month, so it stays just as fast after years of use.
+The app loads only the month you are looking at, the 5 before it (for the 6-month chart) and the current month, so it stays just as fast after years of use. The Data tab loads older months only when you pick a longer time range.
 The app files are kept on the phone (`sw.js`), so it opens instantly and works offline. After an update, the new version shows the next time you open the app.
 
 ---

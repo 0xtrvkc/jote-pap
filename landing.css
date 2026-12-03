@@ -246,8 +246,8 @@
 .ld-end h2 { font-size: clamp(1.6rem, 5vw, 2.2rem); margin-bottom: 18px; }
 .ld-end .ld-cta { justify-content: center; }
 .ld-end .ld-btn-g { color: var(--ink); }
-.ld-end .ld-fine { color: #e5ecff; }
-.ld-end .ld-fine a { color: var(--yellow); }
+.ld-end .ld-fine { color: #fff; }
+.ld-end .ld-fine a { color: #fff; text-decoration: underline; text-decoration-color: var(--yellow); text-decoration-thickness: 2px; text-underline-offset: 3px; }
 .ld-foot { text-align: center; font-size: .8rem; color: var(--ink-3); margin-top: 28px; }
 
 @media (max-width: 899px) { .s2 { top: auto; bottom: 30%; } .s6 { display: none; } .sq { top: 210px; left: 60%; } }

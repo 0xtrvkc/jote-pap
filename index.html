@@ -27,7 +27,7 @@
 </head>
 <body>
   <!-- ============ OPENING (shown until the app decides what to show; never a blank page) ============ -->
-  <section id="boot" class="login">
+  <main id="boot" class="login">
     <div class="login-card">
       <img src="icons/favicon.svg" alt="" class="login-logo" width="96" height="96" />
       <h1 class="brand-lg">Jote Pap</h1>
@@ -38,10 +38,10 @@
       <button id="bootReset" class="btn btn-ghost" type="button" hidden>Reload fresh copy</button>
       <p id="bootResetNote" class="login-note" hidden>Gets the newest app files. Your money data stays where it is.</p>
     </div>
-  </section>
+  </main>
 
   <!-- ============ LOGIN ============ -->
-  <section id="login" class="login" hidden>
+  <main id="login" class="login" hidden>
     <div class="login-card">
       <img src="icons/favicon.svg" alt="" class="login-logo" width="96" height="96" />
       <h1 class="brand-lg">Jote Pap</h1>
@@ -54,10 +54,10 @@
       <p id="loginNote" class="login-note"></p>
       <button id="btnLocal" class="btn btn-ghost" type="button">Use on this device only</button>
     </div>
-  </section>
+  </main>
 
   <!-- ============ LANDING (first-time visitors only) ============ -->
-  <div id="landing" class="landing" hidden>
+  <main id="landing" class="landing" hidden>
     <div class="ld-bg" aria-hidden="true">
       <i class="sh s1"></i><i class="sh s2"></i><i class="sh s3"></i><i class="sh s4"></i><i class="sh s5"></i><i class="sh s6"></i>
       <svg class="sh sq" viewBox="0 0 120 30"><path d="M4 15c10-14 20 14 30 0s20 14 30 0 20 14 30 0 16 10 22 4" /></svg>
@@ -197,7 +197,7 @@
       <p class="ld-fine">Want your own copy? The <a href="https://github.com/0xtrvkc/jote-pap#make-your-own-jote-pap">step-by-step guide</a> is simple enough for a five-year-old.</p>
     </section>
     <footer class="ld-foot">Jote Pap · จดแป๊ป · plain HTML, no ads, no tracking</footer>
-  </div>
+  </main>
 
   <!-- ============ APP ============ -->
   <div id="app" class="app" hidden>
@@ -205,7 +205,7 @@
       <div class="brand">
         <img src="icons/favicon.svg" alt="" width="34" height="34" />
         <div>
-          <div class="brand-name">Jote Pap</div>
+          <h1 class="brand-name">Jote Pap</h1>
           <div class="brand-sub">จดแป๊ป</div>
         </div>
       </div>
@@ -263,17 +263,11 @@
             <div class="row row-actions">
               <input id="fDate" type="date" class="inp date" aria-label="Date" />
               <button id="btnCancelEdit" type="button" class="btn btn-ghost sm" hidden>Cancel</button>
+              <button id="btnDelEdit" type="button" class="btn btn-ghost sm del-edit" hidden aria-label="Delete this entry">Delete</button>
               <button id="btnAdd" type="submit" class="btn btn-add">Add</button>
             </div>
           </form>
         </section>
-
-        <!-- Mobile tabs -->
-        <nav class="tabs" id="tabs" role="tablist">
-          <button class="tab on" data-tab="today" role="tab">Today</button>
-          <button class="tab" data-tab="month" role="tab">Month</button>
-          <button class="tab" data-tab="insights" role="tab">Insights</button>
-        </nav>
 
         <section class="card pane" data-pane="today">
           <div class="pane-h">
@@ -286,6 +280,13 @@
 
       <!-- ===== RIGHT / INSIGHTS ===== -->
       <div class="col col-side">
+        <!-- Sections: a bottom bar on phones, a switch above the right column on computers -->
+        <nav class="tabs" id="tabs" aria-label="Sections">
+          <button class="tab on" data-tab="today" type="button" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg><span>Today</span></button>
+          <button class="tab" data-tab="month" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Month</span></button>
+          <button class="tab" data-tab="data" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 10v10"/></svg><span>Data</span></button>
+          <button class="tab" data-tab="insights" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Insights</span></button>
+        </nav>
         <section class="pane desk" data-pane="insights" aria-label="Insights">
           <div class="dk-head">
             <span class="dk-title">DESK</span>
@@ -381,12 +382,40 @@
           </div>
         </section>
 
-        <section class="card pane" data-pane="month">
+        <section class="card pane" data-pane="month" aria-labelledby="monthTitle">
           <div class="pane-h">
-            <h2>All entries</h2>
+            <h2 id="monthTitle">Month spending</h2>
             <span class="muted" id="monthCount"></span>
           </div>
           <div id="listMonth"></div>
+        </section>
+
+        <section class="card pane dpane" data-pane="data" aria-labelledby="dtTitle">
+          <div class="pane-h">
+            <h2 id="dtTitle">All data</h2>
+            <button class="btn btn-ghost sm" id="dtExport" type="button">Export CSV</button>
+          </div>
+          <div class="dt-bar">
+            <input id="dtQ" class="inp dt-q" type="search" placeholder="Search name" aria-label="Search by name" autocomplete="off" />
+            <select id="dtRange" class="inp dt-range" aria-label="Time range">
+              <option value="month">This month</option>
+              <option value="3m">Last 3 months</option>
+              <option value="year">This year</option>
+              <option value="all">All time</option>
+            </select>
+          </div>
+          <div class="dt-chips" id="dtCats" role="group" aria-label="Show categories"></div>
+          <div class="dt-sum" id="dtSum" aria-live="polite"></div>
+          <div class="dt-wrap">
+            <table class="dt" id="dtTable">
+              <caption class="sr-only">All entries. Use the column buttons to sort. Select a row to edit it.</caption>
+              <colgroup><col class="cd" /><col class="cn" /><col class="cc" /><col class="ca" /></colgroup>
+              <thead><tr id="dtHead"></tr></thead>
+              <tbody id="dtBody"></tbody>
+            </table>
+          </div>
+          <p class="empty" id="dtEmpty" hidden></p>
+          <button class="btn btn-ghost sm wide" id="dtMore" type="button" hidden>Show more</button>
         </section>
       </div>
     </main>

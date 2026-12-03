@@ -5,11 +5,11 @@
    Constants
    ========================================================= */
 const CATS = [
-  { id: "food",     label: "Food",       chip: "#ff3b3b", color: "#e5242b", kind: "spend" },
+  { id: "food",     label: "Food",       chip: "#e5242b", color: "#e5242b", kind: "spend" },
   { id: "shopping", label: "Shopping",   chip: "#1f5bff", color: "#1f5bff", kind: "spend" },
   { id: "fixed",    label: "Fixed cost", chip: "#ffd23f", color: "#d99700", kind: "fixed" },
   { id: "other",    label: "Etc.",       chip: "#7a3fd8", color: "#7a3fd8", kind: "spend" },
-  { id: "income",   label: "Income",     chip: "#12a66a", color: "#12a66a", kind: "income" },
+  { id: "income",   label: "Income",     chip: "#0b7f50", color: "#0b7f50", kind: "income" },
   { id: "saving",   label: "Saving",     chip: "#3fb6ff", color: "#0e8fd6", kind: "saving" },
 ];
 const CAT = Object.fromEntries(CATS.map((c) => [c.id, c]));
@@ -334,7 +334,7 @@ async function start(store) {
   $("#landing").hidden = true;
   $("#app").hidden = false;
   setAvatar();
-  if (!started) { started = true; wireUI(); }
+  if (!started) { started = true; wireUI(); setTab(S.tab, { keepScroll: true }); matchMedia("(max-width: 1023px)").addEventListener("change", () => setTab(S.tab, { keepScroll: true })); }
   renderCats();
   $("#fDate").value = todayKey();
   // half-typed entry survives a refresh until it is added
@@ -415,7 +415,15 @@ function render() {
   renderMonth();
   renderChat();
   renderInsights();
+  if (S.tab === "data") renderData();
   $("#monthLabel").textContent = monthName(S.view);
+  nameCharts();
+}
+function nameCharts() {
+  document.querySelectorAll(".chart svg[role=img]").forEach((svg) => {
+    const h = svg.closest(".dk-panel, .chart-card")?.querySelector(".dk-h span, h3, .dk-h");
+    svg.setAttribute("aria-label", (h?.textContent.trim() || "Chart") + " chart");
+  });
 }
 
 function renderSummary() {
@@ -436,7 +444,7 @@ function renderSummary() {
 function renderCats() {
   $("#cats").innerHTML = CATS.map((c) => `
     <button type="button" class="cat" role="radio" data-cat="${c.id}" aria-checked="${c.id === S.cat}"
-      style="${c.id === S.cat ? `background:${c.chip}` : ""}">
+      style="${c.id === S.cat ? `background:${c.chip};--on:${["fixed", "saving"].includes(c.id) ? "var(--ink)" : "#fff"}` : ""}">
       <i style="background:${c.chip}"></i>${c.label}
     </button>`).join("");
 }
@@ -529,7 +537,8 @@ function renderChat() {
 function chatHead() {
   const fab = $("#fab");
   const place = (p) => {
-    fab.style.top = Math.max(70, Math.min(innerHeight - 76, p.y)) + "px"; fab.style.bottom = "auto";
+    const nav = phone() ? $("#tabs").offsetHeight : 0;   // stay above the bottom bar
+    fab.style.top = Math.max(70, Math.min(innerHeight - 76 - nav, p.y)) + "px"; fab.style.bottom = "auto";
     fab.style.left = p.side === "l" ? "14px" : "auto"; fab.style.right = p.side === "l" ? "auto" : "14px";
     $("#chat").classList.toggle("left", p.side === "l");
   };
@@ -639,7 +648,7 @@ function paintSync() {
   const [cls, txt] = st.failed ? ["bad", "Not saved"]
     : st.inflight && !navigator.onLine ? ["wait", "Offline · on phone, will sync"]
     : st.inflight ? ["wait", "Saving"]
-    : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["local", "This device only · Sign in"];
+    : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["local", "Device only · Sign in"];
   document.querySelectorAll(".js-sync").forEach((el) => {
     el.className = "sync js-sync " + cls; el.textContent = txt;
     if (cloud) { el.removeAttribute("role"); el.removeAttribute("tabindex"); } else { el.setAttribute("role", "button"); el.tabIndex = 0; }
@@ -728,7 +737,7 @@ function attachTip(container, items) {
 /* ---------- Insights: the desk ---------- */
 // Category colors for charts (validated on white: lightness band, colorblind separation, 3:1 contrast).
 const DKC = { food: "#e5242b", shopping: "#1f5bff", other: "#c23fb8", fixed: "#b07d00", saving: "#0f9c8a", income: "#0f9c8a" };
-const DK = { up: "#12a66a", dn: "#e5242b", amber: "#ffd23f", ink: "#15172e", mute: "#8a8daa", track: "#f3f1ea", line: "#15172e" };
+const DK = { up: "#0b7f50", dn: "#c4141b", amber: "#ffd23f", ink: "#15172e", mute: "#6b6f8e", track: "#f3f1ea", line: "#15172e" };
 const kfmt = (n) => { const a = Math.abs(n); return (n < 0 ? "-" : "") + (a >= 1000 ? (a / 1000).toFixed(a >= 100000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(Math.round(a))); };
 const pct = (v, d = 0) => (Number.isFinite(v) ? (v * 100).toFixed(d) + "%" : "—");
 const tone = (good) => (good ? "up" : "dn");
@@ -827,7 +836,7 @@ function drawDaily(el, daily, plan, m, elapsed) {
     const over = plan > 0 && v > plan;
     if (v > 0) {
       const top = y(v), hh = pad.t + ih - top, r = Math.min(3, bar / 2, hh);
-      s += `<path d="M${x},${pad.t + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${pad.t + ih} Z" fill="${over ? "#ff3b3b" : "#1f5bff"}"/>`;
+      s += `<path d="M${x},${pad.t + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${pad.t + ih} Z" fill="${over ? "#e5242b" : "#1f5bff"}"/>`;
     } else if (day <= elapsed) {
       s += `<rect x="${x}" y="${pad.t + ih - 3}" width="${bar}" height="3" rx="1.5" fill="#d9d6cc"/>`;
     }
@@ -864,7 +873,7 @@ function drawCats(m, st, elapsed) {
       <td>${kfmt(v)}</td><td>${pct(share)}</td><td>${elapsed ? kfmt(v / elapsed) : "—"}</td>
       <td class="${d == null ? "" : tone(goodDir)}">${d == null ? "—" : (d >= 0 ? "+" : "") + pct(d)}</td></tr>`;
   };
-  $("#dkCats").innerHTML = `<thead><tr><th>Category</th><th></th><th>MTD</th><th>Share</th><th>/day</th><th>vs LM</th></tr></thead><tbody>
+  $("#dkCats").innerHTML = `<thead><tr><th>Category</th><th><span class="sr-only">Bar</span></th><th>MTD</th><th>Share</th><th>/day</th><th>vs LM</th></tr></thead><tbody>
     ${["food", "shopping", "other"].map((id) => row(id, spendTotal)).join("")}
     <tr class="sep"><td colspan="6">share of income</td></tr>
     ${["fixed", "saving"].map((id) => row(id, st.income)).join("")}</tbody>`;
@@ -889,7 +898,7 @@ function drawDow(m) {
   const items = [];
   avg.forEach((v, i) => {
     const x = pad.l + i * bw + (bw - bar) / 2, t = pad.t + ih - (v / max) * ih, hh = pad.t + ih - t, r = Math.min(3, hh);
-    if (v > 0) s += `<path d="M${x},${pad.t + ih} V${t + r} Q${x},${t} ${x + r},${t} H${x + bar - r} Q${x + bar},${t} ${x + bar},${t + r} V${pad.t + ih} Z" fill="${i === top && v > 0 ? "#ff3b3b" : "#1f5bff"}"/>`;
+    if (v > 0) s += `<path d="M${x},${pad.t + ih} V${t + r} Q${x},${t} ${x + r},${t} H${x + bar - r} Q${x + bar},${t} ${x + bar},${t + r} V${pad.t + ih} Z" fill="${i === top && v > 0 ? "#e5242b" : "#1f5bff"}"/>`;
     s += `<text class="ax" x="${pad.l + i * bw + bw / 2}" y="${h - 5}" text-anchor="middle">${DOW[(i + 1) % 7]}</text>`;
     s += `<rect class="hit" data-i="${i}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
     items.push({ html: `${DOW[(i + 1) % 7]}<br>avg <b>${fmt(v, { dec: 0 })}</b> · ${cnt[i]} days`, y: t });
@@ -1158,7 +1167,7 @@ function drawRisk(H) {
     const cov = a.length > 1 ? a.reduce((p, v, i) => p + (v - mu) * (tot[i] - mt), 0) / (a.length - 1) : 0;
     return { id, mu, sd, cv: mu ? sd / mu : NaN, max: Math.max(0, ...a), share: vt ? cov / vt : NaN, active: a.filter((v) => v > 0).length };
   });
-  $("#dpRisk").innerHTML = H.length > 1 ? `<thead><tr><th>Category</th><th>μ/day</th><th>σ/day</th><th>CV</th><th>Max</th><th>Days</th><th></th><th>Swing</th></tr></thead><tbody>${rows.map((r) => `<tr>
+  $("#dpRisk").innerHTML = H.length > 1 ? `<thead><tr><th>Category</th><th>μ/day</th><th>σ/day</th><th>CV</th><th>Max</th><th>Days</th><th><span class="sr-only">Bar</span></th><th>Swing</th></tr></thead><tbody>${rows.map((r) => `<tr>
     <td><i style="background:${DKC[r.id]}"></i>${CAT[r.id].label}</td><td>${kfmt(r.mu)}</td><td>${kfmt(r.sd)}</td><td>${Number.isFinite(r.cv) ? r.cv.toFixed(2) : "—"}</td>
     <td>${kfmt(r.max)}</td><td>${pct(r.active / H.length)}</td>
     <td class="bar sm"><span><b style="width:${Math.max(0, Math.min(1, r.share || 0)) * 100}%;background:${DKC[r.id]}"></b></span></td><td>${pct(r.share)}</td></tr>`).join("")}</tbody>`
@@ -1204,9 +1213,25 @@ async function submitForm(ev) {
   }
 }
 
+const phone = () => matchMedia("(max-width: 1023px)").matches;
+function setTab(t, { keepScroll } = {}) {
+  document.documentElement.style.setProperty("--top-h", $(".topbar").offsetHeight + "px");
+  S.tab = t; document.body.dataset.tab = t;
+  document.querySelectorAll(".tab").forEach((b) => {
+    const on = b.dataset.tab === t || (t === "today" && b.dataset.tab === "insights" && !phone());
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  if (t === "insights") { renderInsights(); nameCharts(); }
+  if (t === "data") renderData();
+  if (phone() && !keepScroll) scrollTo({ top: 0 });
+}
+
 function startEdit(id) {
   const e = S.entries.find((x) => x.id === id);
   if (!e) return;
+  // on a phone the form lives in Today: go there, and come back after saving
+  if (phone() && S.tab !== "today") { S.backTab = S.tab; setTab("today"); }
   S.editing = id;
   selectCat(e.cat);
   $("#fName").value = e.name || "";
@@ -1214,6 +1239,7 @@ function startEdit(id) {
   $("#fDate").value = e.date;
   $("#btnAdd").textContent = "Save";
   $("#btnCancelEdit").hidden = false;
+  $("#btnDelEdit").hidden = false;
   render();
   $(".add").scrollIntoView({ behavior: "smooth", block: "center" });
   $("#fAmt").focus();
@@ -1223,7 +1249,9 @@ function cancelEdit() {
   $("#fName").value = ""; $("#fAmt").value = ""; $("#fDate").value = todayKey();
   $("#btnAdd").textContent = "Add";
   $("#btnCancelEdit").hidden = true;
+  $("#btnDelEdit").hidden = true;
   render();
+  if (S.backTab) { const t = S.backTab; S.backTab = null; setTab(t, { keepScroll: true }); }
 }
 
 async function del(id) {
@@ -1265,9 +1293,9 @@ function closeSheet() { $("#sheet").hidden = true; $("#sheetBg").hidden = true; 
 function renderTpl(rows) {
   $("#tplRows").innerHTML = rows.map((r) => `
     <div class="tpl-row">
-      <select>${CATS.map((c) => `<option value="${c.id}" ${c.id === r.cat ? "selected" : ""}>${c.label}</option>`).join("")}</select>
-      <input value="${esc(r.name)}" placeholder="name" />
-      <input class="n" value="${r.amount ?? ""}" placeholder="blank" inputmode="decimal" />
+      <select aria-label="Category">${CATS.map((c) => `<option value="${c.id}" ${c.id === r.cat ? "selected" : ""}>${c.label}</option>`).join("")}</select>
+      <input value="${esc(r.name)}" placeholder="name" aria-label="Name" />
+      <input class="n" value="${r.amount ?? ""}" placeholder="blank" inputmode="decimal" aria-label="Amount" />
       <button class="x" type="button" aria-label="Remove row">${X_ICON.replace("<svg", '<svg width="12" height="12" stroke="#15172e" stroke-width="3" fill="none"')}</button>
     </div>`).join("");
 }
@@ -1280,14 +1308,148 @@ function readTpl() {
 }
 
 async function exportCSV() {
-  const all = await S.store.all();
-  const rows = [["date", "category", "name", "amount"], ...all.sort((a, b) => (a.date || "").localeCompare(b.date || ""))
-    .map((e) => [e.date, CAT[e.cat]?.label || e.cat, e.name, e.amount ?? ""])];
+  downloadCSV((await S.store.all()).sort((a, b) => (a.date || "").localeCompare(b.date || "")), `jote-pap-${todayKey()}`);
+}
+function downloadCSV(list, name) {
+  const rows = [["date", "category", "name", "amount"], ...list.map((e) => [e.date, CAT[e.cat]?.label || e.cat, e.name, e.amount ?? ""])];
   const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv" }));
-  a.download = `jote-pap-${todayKey()}.csv`;
+  a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
+  a.download = name + ".csv";
   a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+/* =========================================================
+   Data: every entry in a table you can sort and filter
+   ========================================================= */
+const DF_KEY = "jp:dataf";
+const DF = Object.assign({ q: "", range: "month", cats: [], blank: false, sort: "date", dir: -1, limit: 200 },
+  (() => { try { const o = JSON.parse(localStorage.getItem(DF_KEY)); delete o?.limit; return o || {}; } catch { return {}; } })());
+const saveDF = () => { const { limit, ...keep } = DF; localStorage.setItem(DF_KEY, JSON.stringify(keep)); };
+
+function dataMonths() {
+  const v = S.view, now = monthOf(todayKey());
+  if (DF.range === "month") return [v];
+  if (DF.range === "3m") return [v, addMonths(v, -1), addMonths(v, -2)];
+  let a, b;
+  if (DF.range === "year") { a = v.slice(0, 4) + "-01"; b = v.slice(0, 4) + "-12"; }
+  else { a = [S.meta.startMonth || now, v].sort()[0]; b = [addMonths(now, 1), v].sort()[1]; }
+  const out = []; for (let m = a; m <= b && out.length < 240; m = addMonths(m, 1)) out.push(m);
+  return out;
+}
+function dataRows() {
+  const ms = new Set(dataMonths());
+  const q = DF.q.trim().toLowerCase();
+  const cats = new Set(DF.cats);
+  return S.entries.filter((e) => ms.has(monthOf(e.date))
+    && (!cats.size || cats.has(e.cat))
+    && (!DF.blank || e.amount == null)
+    && (!q || (e.name || "").toLowerCase().includes(q) || (CAT[e.cat]?.label || "").toLowerCase().includes(q)));
+}
+const DT_COLS = [
+  { k: "date", label: "Date", col: "cd" },
+  { k: "name", label: "Name", col: "cn" },
+  { k: "cat", label: "Category", short: "Cat.", col: "cc" },
+  { k: "amount", label: "Amount", r: true, col: "ca" },
+];
+function dataSort(rows) {
+  const d = DF.dir, coll = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+  const cmp = {
+    date: (a, b) => a.date.localeCompare(b.date) || (a.ts || 0) - (b.ts || 0),
+    name: (a, b) => coll.compare(a.name || "", b.name || ""),
+    cat: (a, b) => CATS.findIndex((c) => c.id === a.cat) - CATS.findIndex((c) => c.id === b.cat),
+    amount: (a, b) => (a.amount ?? 0) - (b.amount ?? 0),
+  }[DF.sort] || (() => 0);
+  return rows.sort((a, b) => {
+    if (DF.sort === "amount" && (a.amount == null) !== (b.amount == null)) return a.amount == null ? 1 : -1; // blanks always last
+    return d * cmp(a, b) || byNewest(a, b);
+  });
+}
+function rangeLabel(r) {
+  return { month: monthName(S.view), "3m": `${monthName(addMonths(S.view, -2), true)} – ${monthName(S.view)}`, year: S.view.slice(0, 4), all: "All time" }[r];
+}
+let dataLoading = null;
+async function renderData() {
+  if (!S.store) return;
+  // load the months in range (live), then draw; draw at once with what is already here
+  const need = dataMonths().filter((m) => !S.store.loading.has(m));
+  if (need.length && !dataLoading) {
+    dataLoading = S.store.watch(need).finally(() => { dataLoading = null; if (S.tab === "data") renderData(); });
+  }
+  $("#dtQ").value !== DF.q && document.activeElement !== $("#dtQ") && ($("#dtQ").value = DF.q);
+  const sel = $("#dtRange");
+  [...sel.options].forEach((o) => (o.textContent = rangeLabel(o.value)));
+  sel.value = DF.range;
+
+  const active = DF.cats.length || DF.blank || DF.q;
+  $("#dtCats").innerHTML = CATS.map((c) => `<button type="button" class="fchip" data-fcat="${c.id}" aria-pressed="${DF.cats.includes(c.id)}"><i style="background:${c.chip}"></i>${c.label}</button>`).join("")
+    + `<button type="button" class="fchip" data-fblank aria-pressed="${DF.blank}">Blank only</button>`
+    + (active ? `<button type="button" class="fchip clear" data-fclear>Clear filters</button>` : "");
+
+  const rows = dataSort(dataRows());
+  const sum = (f) => rows.filter(f).reduce((a, e) => a + (e.amount || 0), 0);
+  const spent = sum((e) => SPEND.has(e.cat)), inc = sum((e) => e.cat === "income"), fx = sum((e) => e.cat === "fixed"), sv = sum((e) => e.cat === "saving");
+  const blanks = rows.filter((e) => e.amount == null).length;
+  $("#dtSum").innerHTML = [
+    `<span><b>${rows.length}</b> row${rows.length === 1 ? "" : "s"}${dataLoading ? " · loading…" : ""}</span>`,
+    spent ? `<span>Spent <b>${fmt(spent)}</b></span>` : "",
+    inc ? `<span>Income <b class="inc">${fmt(inc)}</b></span>` : "",
+    fx ? `<span>Fixed <b>${fmt(fx)}</b></span>` : "",
+    sv ? `<span>Saving <b>${fmt(sv)}</b></span>` : "",
+    blanks ? `<span><b>${blanks}</b> blank</span>` : "",
+  ].join("");
+
+  const arrow = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2.5 6.5L6 10l3.5-3.5"/></svg>`;
+  $("#dtHead").innerHTML = DT_COLS.map((c) => {
+    const on = DF.sort === c.k;
+    return `<th scope="col" class="${c.r ? "r" : ""}" ${on ? `aria-sort="${DF.dir > 0 ? "ascending" : "descending"}"` : ""}><button type="button" data-sort="${c.k}"><span class="l">${c.label}</span><span class="s" aria-hidden="true">${c.short || c.label}</span>${arrow}</button></th>`;
+  }).join("");
+
+  const thisYear = todayKey().slice(0, 4);
+  const shown = rows.slice(0, DF.limit);
+  $("#dtBody").innerHTML = shown.map((e) => {
+    const c = CAT[e.cat] || CAT.other, d = new Date(e.date + "T00:00:00");
+    const date = `${d.getDate()} ${MONTHS[d.getMonth()]}${e.date.slice(0, 4) !== thisYear ? " " + e.date.slice(2, 4) : ""}`;
+    const blank = e.amount == null, inc = e.cat === "income" || e.amount < 0;
+    return `<tr data-edit="${e.id}" tabindex="0" class="${S.editing === e.id ? "editing" : ""}" aria-label="Edit ${esc(e.name || c.label)}">
+      <td class="td-d">${date}</td>
+      <td class="td-n" title="${esc(e.name)}">${esc(e.name || "—")}</td>
+      <td class="td-c"><i style="background:${c.chip}" aria-hidden="true"></i><span>${c.label}</span></td>
+      <td class="td-a r ${blank ? "blank" : inc ? "inc" : ""}">${blank ? "fill in" : (e.cat === "income" ? "+" : "") + fmt(e.amount)}</td>
+    </tr>`;
+  }).join("");
+  $("#dtEmpty").hidden = rows.length > 0;
+  $("#dtEmpty").textContent = active ? "Nothing matches these filters." : `Nothing recorded in ${rangeLabel(DF.range)}.`;
+  $(".dt-wrap").hidden = !rows.length;
+  $("#dtMore").hidden = rows.length <= DF.limit;
+  $("#dtMore").textContent = `Show more (${rows.length - shown.length} left)`;
+}
+function wireData() {
+  let qT;
+  $("#dtQ").addEventListener("input", (e) => { clearTimeout(qT); qT = setTimeout(() => { DF.q = e.target.value; DF.limit = 200; saveDF(); renderData(); }, 150); });
+  $("#dtRange").addEventListener("change", (e) => { DF.range = e.target.value; DF.limit = 200; saveDF(); renderData(); });
+  $("#dtCats").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.fcat) { const c = b.dataset.fcat; DF.cats = DF.cats.includes(c) ? DF.cats.filter((x) => x !== c) : [...DF.cats, c]; }
+    else if ("fblank" in b.dataset) DF.blank = !DF.blank;
+    else if ("fclear" in b.dataset) { DF.cats = []; DF.blank = false; DF.q = ""; $("#dtQ").value = ""; }
+    DF.limit = 200; saveDF(); renderData();
+    const again = $(`#dtCats [data-fcat="${b.dataset.fcat}"]`) || ("fblank" in b.dataset && $("#dtCats [data-fblank]"));
+    if (again) again.focus();
+  });
+  $("#dtHead").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sort]"); if (!b) return;
+    const k = b.dataset.sort;
+    if (DF.sort === k) DF.dir = -DF.dir; else { DF.sort = k; DF.dir = k === "name" || k === "cat" ? 1 : -1; }
+    saveDF(); renderData();
+    $(`#dtHead [data-sort="${k}"]`).focus();
+  });
+  $("#dtMore").addEventListener("click", () => { DF.limit += 200; renderData(); });
+  $("#dtExport").addEventListener("click", () => {
+    const rows = dataSort(dataRows());
+    downloadCSV(rows, `jote-pap-${DF.range === "all" ? "all" : rangeLabel(DF.range).replace(/\s+/g, "")}${DF.cats.length || DF.q || DF.blank ? "-filtered" : ""}`);
+  });
 }
 
 /* =========================================================
@@ -1304,6 +1466,7 @@ function wireUI() {
     $("#fAmt").focus(); $("#fAmt").select();
   });
   $("#btnCancelEdit").addEventListener("click", cancelEdit);
+  $("#btnDelEdit").addEventListener("click", () => S.editing && del(S.editing));
 
   document.addEventListener("click", (e) => {
     const d = e.target.closest("[data-del]");
@@ -1314,16 +1477,13 @@ function wireUI() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.target.matches?.(".fill-inp") && e.key === "Enter") { e.preventDefault(); fill(e.target.dataset.fill, e.target.value); }
+    if (e.target.matches?.("tr[data-edit]") && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); startEdit(e.target.dataset.edit); }
     if (e.key === "Escape") { if (S.editing) cancelEdit(); closeSheet(); openChat(false); }
   });
   document.addEventListener("focusout", (e) => { if (e.target.matches?.(".fill-inp") && e.target.value) fill(e.target.dataset.fill, e.target.value); });
 
-  $("#tabs").addEventListener("click", (e) => {
-    const t = e.target.closest("[data-tab]"); if (!t) return;
-    S.tab = t.dataset.tab; document.body.dataset.tab = S.tab;
-    document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b === t));
-    if (S.tab === "insights") renderInsights();
-  });
+  $("#tabs").addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) setTab(t.dataset.tab); });
+  wireData();
 
   const go = async (n) => { S.view = addMonths(S.view, n); render(); await S.store.watch(neededMonths()); await ensureSeeded(S.view); };
   $("#prevMonth").addEventListener("click", () => go(-1));
