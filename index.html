@@ -490,7 +490,9 @@
       var $ = function (id) { return document.getElementById(id); };
       var stuck = function (why) {
         if ($("boot").hidden) return;
-        $("bootMsg").textContent = why;
+        var at = $("bootMsg").dataset.at || $("bootMsg").textContent;   // keep the step it stopped at
+        $("bootMsg").dataset.at = at;
+        $("bootMsg").textContent = why + " Stopped at: " + at.replace(/\.+$/, "") + ".";
         $("bootRetry").hidden = $("bootReset").hidden = $("bootResetNote").hidden = false;
       };
       var err = function (m) { if ($("boot").hidden || !m) return; $("bootErr").hidden = false; $("bootErr").textContent = String(m).slice(0, 300); stuck("Something went wrong while opening."); };

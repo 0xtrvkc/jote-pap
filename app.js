@@ -267,16 +267,32 @@ async function boot() {
     import(`${base}/firebase-firestore.js`),
   ]);
   const app = appM.initializeApp(cfg.firebase);
-  const auth = authM.getAuth(app);
+  // Read the sign-in saved on this device only. getAuth() would also load Google's sign-in frame before
+  // answering (always on Safari and phones); if that frame is slow or blocked the app waits forever.
+  // The frame is loaded only when someone presses "Sign in with Google".
+  const auth = authM.initializeAuth(app, { persistence: [authM.indexedDBLocalPersistence, authM.browserLocalPersistence] });
   const db = fsM.initializeFirestore(app, {
     localCache: fsM.persistentLocalCache({ tabManager: fsM.persistentMultipleTabManager() }),
   });
   fbAuth = { auth, authM };
   $("#bootMsg").textContent = "Checking your account...";
 
-  authM.getRedirectResult(auth).catch((e) => ($("#loginNote").textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code})`));
+  // came back from a full-page Google sign-in: finish it
+  if (sessionStorage.getItem("jp:redirect")) {
+    sessionStorage.removeItem("jp:redirect");
+    authM.getRedirectResult(auth, authM.browserPopupRedirectResolver)
+      .catch((e) => ($("#loginNote").textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code})`));
+  }
+  let answered = false;
+  // if the account check is slow, show the sign-in card anyway; a late "signed in" still opens the app
+  setTimeout(() => {
+    if (answered || $("#boot").hidden) return;
+    showLogin();
+    $("#loginNote").textContent = $("#ldNote").textContent = "Still checking your Google account. If you were signed in, the app opens by itself.";
+  }, 6000);
   authM.onAuthStateChanged(auth, (user) => {
-    if (!user) return showLogin();
+    answered = true;
+    if (!user) { $("#loginNote").textContent = $("#ldNote").textContent = ""; return showLogin(); }
     S.user = user;
     start(new FirebaseStore(fsM, db, user));
   });
@@ -311,12 +327,12 @@ async function googleSignIn() {
   note.textContent = "Opening Google sign-in...";
   // popup first: redirect sign-in is unreliable in Safari when the app and auth domains differ
   try {
-    await authM.signInWithPopup(auth, provider);
+    await authM.signInWithPopup(auth, provider, authM.browserPopupRedirectResolver);
     note.textContent = "";
   } catch (e) {
     console.error(e);
     note.textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code || "no code"})`;
-    if (e.code === "auth/popup-blocked") return authM.signInWithRedirect(auth, provider);
+    if (e.code === "auth/popup-blocked") { sessionStorage.setItem("jp:redirect", "1"); return authM.signInWithRedirect(auth, provider, authM.browserPopupRedirectResolver); }
   }
 }
 
