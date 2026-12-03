@@ -227,7 +227,7 @@ class CloudStore extends MonthStore {
     if (this.db) this.listen(m); else this.waitList.add(m);
   }
   listen(m) {
-    this.d.onValue(this.d.ref(this.db, this.path(m)), (snap) => { this.readFailed = null; this.got(m, snap.val()); this.saveCache(); }, (err) => {
+    this.d.onValue(this.d.ref(this.db, this.path(m)), (snap) => { this.readFailed = null; this.live = true; this.got(m, snap.val()); this.saveCache(); paintSync(); }, (err) => {
       console.error(err);
       this.failed = err; this.readFailed = err; paintSync();
       toast(/permission/i.test(err.code || err.message) ? `Can't read this account's data (${this.user.email}). Check the Realtime Database rules.` : "Can't read your data: " + (err.code || err.message), null, null, 10000);
@@ -352,7 +352,7 @@ async function boot() {
   let early = null;
   try {
     const last = JSON.parse(localStorage.getItem("jp:last"));
-    if (last?.uid && localStorage.getItem("jp:snap:" + last.uid)) { S.user = last; early = new CloudStore(last); start(early); }
+    if (last?.uid) { S.user = last; early = new CloudStore(last); start(early); }
   } catch {}
 
   $("#bootMsg").textContent = "Loading sign-in...";
@@ -368,7 +368,11 @@ async function boot() {
   fbAuth = { auth, authM };
   $("#bootMsg").textContent = "Checking your account...";
 
-  authM.getRedirectResult(auth).catch((e) => ($("#loginNote").textContent = $("#ldNote").textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code})`));
+  // only after coming back from Google's full-page sign-in
+  if (sessionStorage.getItem("jp:redirect")) {
+    sessionStorage.removeItem("jp:redirect");
+    authM.getRedirectResult(auth).catch((e) => ($("#loginNote").textContent = $("#ldNote").textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code})`));
+  }
   let answered = false;
   // if the account check is slow, show the sign-in card anyway; a late "signed in" still opens the app
   setTimeout(() => {
@@ -436,7 +440,7 @@ async function googleSignIn() {
     console.error(e);
     clearTimeout(slow);
     note.textContent = `${AUTH_HINTS[e.code] || e.message} (${e.code || "no code"})`;
-    if (e.code === "auth/popup-blocked") return authM.signInWithRedirect(auth, provider);
+    if (e.code === "auth/popup-blocked") { sessionStorage.setItem("jp:redirect", "1"); return authM.signInWithRedirect(auth, provider); }
   }
 }
 
@@ -461,7 +465,7 @@ async function start(store) {
   try { const d = JSON.parse(localStorage.getItem("jp:draft")); if (d) { $("#fName").value = d.n || ""; $("#fAmt").value = d.a || ""; if (d.c && CAT[d.c]) selectCat(d.c); } } catch {}
 
   store.onChange((list) => { S.entries = list; render(); });
-  if (store.cachedMeta) { S.meta = { ...store.cachedMeta }; S.entries = []; store.emit(); }
+  if (store.cloud) { S.meta = { ...(store.cachedMeta || {}) }; store.emit(); render(); }
   await store.watch(neededMonths());
   const meta = await store.loadMeta();
   if (store.cloud && meta && !meta._cached && store.app) { S.meta = { ...meta }; await moveFromFirestore(store, store.app, FB_VER); Object.assign(meta, S.meta); }
@@ -624,7 +628,7 @@ function renderToday() {
   const list = S.entries.filter((e) => e.date === t && !e.tpl).sort(byNewest);
   $("#todayTitle").textContent = `Today · ${fmtDate(t)}`;
   $("#todayCount").textContent = list.length ? `${list.length} item${list.length > 1 ? "s" : ""}` : "";
-  $("#listToday").innerHTML = list.length ? list.map((e) => itemHTML(e)).join("") : `<li class="empty">Nothing yet today.</li>`;
+  $("#listToday").innerHTML = list.length ? list.map((e) => itemHTML(e)).join("") : `<li class="empty">${S.store?.cloud && !S.store.live ? "Loading your data..." : "Nothing yet today."}</li>`;
 }
 
 /* ---------- Fixed & income chat ---------- */
@@ -781,7 +785,7 @@ function setEnt(id, st) {
 function paintSync() {
   if (!S.store) return;
   const st = S.store, cloud = !!st.cloud;
-  const [cls, txt] = st.readFailed ? ["bad", "Can't read account"] : st.failed ? ["bad", "Not saved"]
+  const [cls, txt] = st.readFailed ? ["bad", "Can't read account"] : cloud && !st.live ? ["wait", "Connecting"] : st.failed ? ["bad", "Not saved"]
     : st.inflight && !navigator.onLine ? ["wait", "Offline · on phone, will sync"]
     : st.inflight ? ["wait", "Saving"]
     : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["local", "Device only · Sign in"];
