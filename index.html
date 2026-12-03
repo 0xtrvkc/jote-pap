@@ -143,7 +143,7 @@
 
           <div class="dk-panel chart-card">
             <div class="dk-h"><span>Daily spend</span>
-              <span class="dk-leg"><i class="sw" style="background:#4a7dff"></i>in plan <i class="sw" style="background:#ff5d66"></i>over <i class="ln am"></i>plan <i class="ln wh"></i>7d avg</span></div>
+              <span class="dk-leg"><i class="sw" style="background:#1f5bff"></i>in plan <i class="sw" style="background:#ff3b3b"></i>over <i class="ln ink dash"></i>plan <i class="ln am"></i>7d avg</span></div>
             <div class="chart" id="chDaily"></div>
             <div class="dk-foot">tap a day to open its ledger</div>
           </div>
@@ -181,15 +181,50 @@
               <table class="dk-t" id="topItems"></table>
             </div>
           </div>
+
+          <div class="dk-head dk-head2">
+            <span class="dk-title">DEEP DIVE</span>
+            <span class="dk-meta" id="dpMeta"></span>
+          </div>
+          <div class="dk-tiles dp-tiles" id="dpTiles"></div>
+
+          <div class="dk-panel chart-card">
+            <div class="dk-h"><span>Month-end forecast</span>
+              <span class="dk-leg"><i class="ln ink"></i>balance <i class="sw" style="background:#9db4ff"></i>1σ <i class="sw" style="background:#cfdcff"></i>2σ <i class="ln rd"></i>zero</span></div>
+            <div class="chart" id="chCone"></div>
+            <div class="dk-foot">Shaded cone: where your money is likely to be each day, from your average and spread of daily spending.</div>
+          </div>
+
+          <div class="dk-panel chart-card">
+            <div class="dk-h"><span>Volatility band</span>
+              <span class="dk-leg"><i class="dotk" style="background:#1f5bff"></i>day <i class="dotk" style="background:#e5242b"></i>outlier <i class="ln am"></i>14d mean <i class="sw" style="background:#fff1b8"></i>±2σ</span></div>
+            <div class="chart" id="chBand"></div>
+          </div>
+
+          <div class="dk-grid">
+            <div class="dk-panel chart-card">
+              <div class="dk-h"><span>Daily spend distribution</span><span class="dk-sub">days per band · yellow = μ ± 1σ</span></div>
+              <div class="chart" id="chHist"></div>
+            </div>
+            <div class="dk-panel">
+              <div class="dk-h"><span>Ticket sizes</span><span class="dk-sub">this month</span></div>
+              <table class="dk-t" id="dpTickets"></table>
+            </div>
+          </div>
+
+          <div class="dk-panel chart-card">
+            <div class="dk-h"><span>Spending calendar</span><span class="dk-leg heat-leg" id="dpHeatLeg"></span></div>
+            <div class="chart" id="chHeat"></div>
+          </div>
+
+          <div class="dk-panel">
+            <div class="dk-h"><span>Category risk</span><span class="dk-sub">swing share = how much of your day-to-day ups and downs comes from it</span></div>
+            <table class="dk-t" id="dpRisk"></table>
+          </div>
         </section>
 
         <section class="card pane" data-pane="month">
           <div class="pane-h">
-            <h2>Fixed &amp; income</h2>
-            <span class="muted" id="fixedTotal"></span>
-          </div>
-          <ul class="list" id="listFixed"></ul>
-          <div class="pane-h mt">
             <h2>All entries</h2>
             <span class="muted" id="monthCount"></span>
           </div>
@@ -197,6 +232,34 @@
         </section>
       </div>
     </main>
+
+    <!-- ============ FIXED & INCOME CHAT ============ -->
+    <button class="fab" id="fab" type="button" aria-label="Fixed and income" aria-expanded="false">
+      <svg viewBox="0 0 24 24"><path d="M5 4h14v16l-3.5-2-3.5 2-3.5-2L5 20z" /><path d="M9 9h6M9 13h4" /></svg>
+      <span class="fab-badge" id="fabBadge" hidden></span>
+    </button>
+    <section class="chat" id="chat" hidden aria-label="Fixed and income">
+      <header class="chat-h">
+        <span class="chat-av"><svg viewBox="0 0 24 24"><path d="M5 4h14v16l-3.5-2-3.5 2-3.5-2L5 20z" /><path d="M9 9h6M9 13h4" /></svg></span>
+        <div class="chat-t"><b>Fixed &amp; income</b><small id="chatSub"></small></div>
+        <button class="icon-btn" id="chatTpl" type="button" aria-label="Monthly template"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 100 8 4 4 0 000-8z" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></svg></button>
+        <button class="icon-btn" id="chatClose" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+      </header>
+      <div class="chat-sum" id="chatSum"></div>
+      <ul class="chat-body" id="chatList"></ul>
+      <form class="chat-in" id="chatForm" autocomplete="off">
+        <div class="chat-cats" id="chatCats">
+          <button type="button" data-ccat="fixed" class="on">Fixed</button>
+          <button type="button" data-ccat="income">Income</button>
+          <button type="button" data-ccat="saving">Saving</button>
+        </div>
+        <div class="chat-row">
+          <input id="chatName" class="chat-inp" placeholder="Name, e.g. water" maxlength="60" enterkeyhint="next" />
+          <input id="chatAmt" class="chat-inp amt" placeholder="฿ amount" inputmode="decimal" enterkeyhint="send" />
+          <button class="chat-send" type="submit" aria-label="Add"><svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2-7z" /></svg></button>
+        </div>
+      </form>
+    </section>
   </div>
 
   <!-- ============ SETTINGS SHEET ============ -->

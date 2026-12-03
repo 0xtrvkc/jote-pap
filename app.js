@@ -207,7 +207,8 @@ const S = {
   view: monthOf(todayKey()),
   cat: "food",
   editing: null,
-  day: null,        // day shown in the Insights day list; null = today
+  day: null,
+  chatCat: "fixed",        // day shown in the Insights day list; null = today
   tab: "today",
   user: null,
 };
@@ -373,6 +374,7 @@ function render() {
   renderSuggestions();
   renderToday();
   renderMonth();
+  renderChat();
   renderInsights();
   $("#monthLabel").textContent = monthName(S.view);
 }
@@ -440,6 +442,105 @@ function renderToday() {
   $("#listToday").innerHTML = list.length ? list.map((e) => itemHTML(e)).join("") : `<li class="empty">Nothing yet today.</li>`;
 }
 
+/* ---------- Fixed & income chat ---------- */
+const FIXEDISH = ["income", "fixed", "saving"];
+function renderChat() {
+  const m = S.view;
+  const list = inMonth(m).filter((e) => !SPEND.has(e.cat))
+    .sort((a, b) => FIXEDISH.indexOf(a.cat) - FIXEDISH.indexOf(b.cat) || (a.ts || 0) - (b.ts || 0));
+  const blanks = list.filter((e) => e.amount == null).length;
+  const badge = $("#fabBadge");
+  badge.hidden = !blanks; badge.textContent = blanks;
+  if ($("#chat").hidden) return;
+  const st = monthStats(m);
+  $("#chatSub").textContent = `${monthName(m)} · ${list.length} items${blanks ? ` · ${blanks} to fill` : ""}`;
+  $("#chatSum").innerHTML = `<span>In <b>${fmt(st.income, { dec: 0 })}</b></span><span>Fixed <b>${fmt(st.fixed, { dec: 0 })}</b></span><span>Saved <b>${fmt(st.saving, { dec: 0 })}</b></span><span class="pool">Spendable <b>${fmt(st.pool, { dec: 0 })}</b></span>`;
+  // keep focus and typing if the user is mid-edit when a sync arrives
+  const act = document.activeElement, keep = act && act.closest?.("#chatList") ? [act.dataset.id, act.dataset.f, act.value] : null;
+  let lastCat = "";
+  $("#chatList").innerHTML = list.length ? list.map((e) => {
+    const head = e.cat !== lastCat ? `<li class="chat-day">${CAT[e.cat].label}</li>` : "";
+    lastCat = e.cat;
+    return head + `<li class="msg ${e.cat === "income" ? "me" : ""} c-${e.cat}">
+      <div class="bub">
+        <input class="b-nm" data-id="${e.id}" data-f="name" value="${esc(e.name)}" aria-label="Name" />
+        <span class="b-am"><span>฿</span><input class="b-amt ${e.amount == null ? "blank" : ""}" data-id="${e.id}" data-f="amount" value="${e.amount ?? ""}" placeholder="fill in" inputmode="decimal" aria-label="${esc(e.name)} amount" /></span>
+      </div>
+      <button type="button" class="b-x" data-cdel="${e.id}" aria-label="Remove ${esc(e.name)}">${X_ICON}</button>
+    </li>`;
+  }).join("") : `<li class="chat-empty">Nothing yet for ${monthName(m)}. Add rent, bills or salary below.</li>`;
+  if (keep) {
+    const el = $(`#chatList [data-id="${keep[0]}"][data-f="${keep[1]}"]`);
+    if (el) { el.value = keep[2]; el.focus(); }
+  }
+}
+// The round button can be dragged like a chat head; it snaps to the nearest side and remembers where it was.
+function chatHead() {
+  const fab = $("#fab");
+  const place = (p) => {
+    fab.style.top = Math.max(70, Math.min(innerHeight - 76, p.y)) + "px"; fab.style.bottom = "auto";
+    fab.style.left = p.side === "l" ? "14px" : "auto"; fab.style.right = p.side === "l" ? "auto" : "14px";
+    $("#chat").classList.toggle("left", p.side === "l");
+  };
+  let pos = null;
+  try { pos = JSON.parse(localStorage.getItem("jp:fab")); } catch {}
+  if (pos) place(pos);
+  let drag = null;
+  fab.addEventListener("pointerdown", (e) => { const r = fab.getBoundingClientRect(); drag = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, moved: false }; fab.setPointerCapture(e.pointerId); });
+  fab.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+    drag.moved = true; fab.classList.add("drag");
+    fab.style.left = e.clientX - drag.dx + "px"; fab.style.top = e.clientY - drag.dy + "px"; fab.style.right = fab.style.bottom = "auto";
+  });
+  fab.addEventListener("pointerup", (e) => {
+    if (!drag) return;
+    const moved = drag.moved; drag = null; fab.classList.remove("drag");
+    if (!moved) return openChat();
+    pos = { side: e.clientX < innerWidth / 2 ? "l" : "r", y: e.clientY - 30 };
+    place(pos); localStorage.setItem("jp:fab", JSON.stringify(pos));
+  });
+  fab.addEventListener("pointercancel", () => { drag = null; fab.classList.remove("drag"); });
+  fab.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openChat(); } });
+  addEventListener("resize", () => pos && place(pos));
+}
+function openChat(open = $("#chat").hidden) {
+  $("#chat").hidden = !open;
+  $("#fab").classList.toggle("on", open);
+  $("#fab").setAttribute("aria-expanded", open);
+  if (open) { renderChat(); const b = $("#chatList"); b.scrollTop = 0; }
+}
+async function chatSave(inp) {
+  const e = S.entries.find((x) => x.id === inp.dataset.id);
+  if (!e) return;
+  if (inp.dataset.f === "name") {
+    const n = inp.value.trim();
+    if (n && n !== e.name) { await S.store.update(e.id, { name: n }); toast("Saved"); }
+    else inp.value = e.name;
+    return;
+  }
+  const raw = inp.value.trim();
+  const v = raw === "" ? null : parseAmount(raw);
+  if (v !== null && !Number.isFinite(v)) { shake(inp); inp.value = e.amount ?? ""; return; }
+  const val = v === null ? null : Math.abs(v);
+  if (val !== e.amount) { await S.store.update(e.id, { amount: val }); toast("Saved"); }
+}
+async function chatAdd(ev) {
+  ev.preventDefault();
+  const name = $("#chatName").value.trim(), raw = $("#chatAmt").value.trim();
+  const v = raw === "" ? null : parseAmount(raw);
+  if (!name) { shake($("#chatName")); $("#chatName").focus(); return; }
+  if (v !== null && !Number.isFinite(v)) { shake($("#chatAmt")); return; }
+  const cat = S.chatCat, t = todayKey();
+  const id = uid();
+  await S.store.put(id, { cat, name, amount: v === null ? null : Math.abs(v), date: monthOf(t) === S.view ? t : `${S.view}-01`, ts: Date.now() });
+  $("#chatName").value = ""; $("#chatAmt").value = "";
+  $("#chatName").focus();
+  const li = $(`#chatList [data-id="${id}"]`)?.closest("li");
+  li?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  li?.classList.add("new");
+}
+
 // Insights: what was spent on one day. Follows today unless a day is tapped in the chart.
 function renderDay() {
   const t = todayKey(), d = S.day || t;
@@ -454,13 +555,6 @@ function renderDay() {
 function renderMonth() {
   const m = S.view;
   const list = inMonth(m);
-  const fixedish = list.filter((e) => !SPEND.has(e.cat))
-    .sort((a, b) => ["income", "fixed", "saving"].indexOf(a.cat) - ["income", "fixed", "saving"].indexOf(b.cat) || (a.ts || 0) - (b.ts || 0));
-  const blanks = fixedish.filter((e) => e.amount == null).length;
-  $("#fixedTotal").textContent = `fixed ${fmt(sumBy(list, (e) => e.cat === "fixed"))}${blanks ? ` · ${blanks} to fill` : ""}`;
-  $("#listFixed").innerHTML = fixedish.length ? fixedish.map((e) => itemHTML(e, { fill: true, showDate: !e.tpl })).join("")
-    : `<li class="empty">No fixed costs or income for ${monthName(m)}.</li>`;
-
   const spend = list.filter((e) => SPEND.has(e.cat)).sort(byNewest);
   $("#monthCount").textContent = `${spend.length} items · ${fmt(sumBy(spend, () => true))}`;
   const days = new Map();
@@ -512,9 +606,9 @@ function attachTip(container, items) {
 }
 
 /* ---------- Insights: the desk ---------- */
-// Category colors tuned for the dark desk (validated: lightness band, CVD and contrast on #11141d).
-const DKC = { food: "#ef5a5a", shopping: "#4a7dff", other: "#d15fc4", fixed: "#bb8f22", saving: "#2bb5a0", income: "#2bb5a0" };
-const DK = { up: "#3ad08a", dn: "#ff5d66", amber: "#ffc53d", ink: "#e6e8ef", mute: "#7d8399", track: "#1b2030", line: "#2a3042" };
+// Category colors for charts (validated on white: lightness band, colorblind separation, 3:1 contrast).
+const DKC = { food: "#e5242b", shopping: "#1f5bff", other: "#c23fb8", fixed: "#b07d00", saving: "#0f9c8a", income: "#0f9c8a" };
+const DK = { up: "#12a66a", dn: "#e5242b", amber: "#ffd23f", ink: "#15172e", mute: "#8a8daa", track: "#f3f1ea", line: "#15172e" };
 const kfmt = (n) => { const a = Math.abs(n); return (n < 0 ? "-" : "") + (a >= 1000 ? (a / 1000).toFixed(a >= 100000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(Math.round(a))); };
 const pct = (v, d = 0) => (Number.isFinite(v) ? (v * 100).toFixed(d) + "%" : "—");
 const tone = (good) => (good ? "up" : "dn");
@@ -571,6 +665,7 @@ function renderInsights() {
   drawStats(st, daily, plan, elapsed, spendTx);
   drawMonths(m);
   drawTop(st.list);
+  renderDeep(m, { pool, spend, dim, elapsed, isCur, daily });
 }
 
 // Budget burn: one bar for the month. Track = spendable, fill = spent, ticks = where pace and the projection land.
@@ -582,11 +677,11 @@ function drawBullet({ pool, spend, pace, proj, elapsed, dim }) {
   const x = (v) => l + (Math.max(0, v) / max) * iw;
   const over = spend > pace;
   let s = `<rect x="${l}" y="10" width="${iw}" height="18" rx="4" fill="${DK.track}"/>`;
-  if (pool > 0) s += `<rect x="${l}" y="10" width="${x(pool) - l}" height="18" rx="4" fill="#232a3d"/>`;
-  if (spend > 0) s += `<rect x="${l}" y="10" width="${Math.max(4, x(spend) - l)}" height="18" rx="4" fill="${over ? DK.dn : "#4a7dff"}"/>`;
+  if (pool > 0) s += `<rect x="${l}" y="10" width="${x(pool) - l}" height="18" rx="4" fill="#fff" stroke="#15172e" stroke-width="2"/>`;
+  if (spend > 0) s += `<rect x="${l}" y="10" width="${Math.max(4, x(spend) - l)}" height="18" rx="4" fill="${over ? DK.dn : "#1f5bff"}"/>`;
   const tick = (v, col, label, anchor, dash) => `<line x1="${x(v)}" x2="${x(v)}" y1="4" y2="34" stroke="${col}" stroke-width="2" ${dash ? 'stroke-dasharray="3 3"' : ""}/>` +
     `<text class="ax" x="${x(v)}" y="50" text-anchor="${anchor}">${label}</text>`;
-  if (elapsed && pool > 0) s += tick(pace, DK.amber, `pace ${kfmt(pace)}`, "middle");
+  if (elapsed && pool > 0) s += tick(pace, "#d99700", `pace ${kfmt(pace)}`, "middle");
   if (elapsed && proj > 0) s += tick(proj, DK.ink, `proj ${kfmt(proj)}`, proj > max * 0.85 ? "end" : "middle", true);
   s += `<text class="ax" x="${l}" y="50">0</text>`;
   if (pool > 0 && Math.abs(x(pool) - x(pace)) > 60 && Math.abs(x(pool) - x(proj)) > 60) s += `<text class="ax" x="${x(pool)}" y="50" text-anchor="end">${kfmt(pool)}</text>`;
@@ -604,24 +699,26 @@ function drawDaily(el, daily, plan, m, elapsed) {
   // 7-day trailing average, only for days that have passed
   const ma = daily.map((_, i) => { const a = daily.slice(Math.max(0, i - 6), i + 1); return a.reduce((p, v) => p + v, 0) / a.length; });
   let s = yGrid(w, h, pad, max);
+  const ti = daily.findIndex((_, i) => `${m}-${pad2(i + 1)}` === today);
+  if (ti >= 0) s += `<rect x="${pad.l + ti * bw}" y="${pad.t}" width="${bw}" height="${ih}" fill="#fff1b8" rx="3"/>`;
   const items = [];
   daily.forEach((v, i) => {
     const day = i + 1, key = `${m}-${pad2(day)}`, x = pad.l + i * bw + (bw - bar) / 2;
     const over = plan > 0 && v > plan;
     if (v > 0) {
       const top = y(v), hh = pad.t + ih - top, r = Math.min(3, bar / 2, hh);
-      s += `<path d="M${x},${pad.t + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${pad.t + ih} Z" fill="${over ? DK.dn : "#4a7dff"}"/>`;
+      s += `<path d="M${x},${pad.t + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${pad.t + ih} Z" fill="${over ? "#ff3b3b" : "#1f5bff"}"/>`;
     } else if (day <= elapsed) {
-      s += `<rect x="${x}" y="${pad.t + ih - 2}" width="${bar}" height="2" fill="${DK.line}"/>`;
+      s += `<rect x="${x}" y="${pad.t + ih - 3}" width="${bar}" height="3" rx="1.5" fill="#d9d6cc"/>`;
     }
-    if (key === today) s += `<rect x="${pad.l + i * bw + 0.5}" y="${pad.t}" width="${bw - 1}" height="${ih}" fill="none" stroke="${DK.amber}" stroke-width="1" stroke-dasharray="2 3" rx="3"/>`;
+
     if (day === 1 || day % 5 === 0) s += `<text class="ax" x="${pad.l + i * bw + bw / 2}" y="${h - 5}" text-anchor="middle">${day}</text>`;
     s += `<rect class="hit" data-i="${i}" data-day="${key}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
     items.push({ html: `${fmtDate(key)}<br><b>${fmt(v)}</b>${plan ? ` · ${over ? "over" : "within"} plan` : ""}${day <= elapsed ? `<br>7d avg ${fmt(ma[i], { dec: 0 })}` : ""}`, y: y(v) });
   });
-  if (plan > 0) s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(plan)}" y2="${y(plan)}" stroke="${DK.amber}" stroke-width="1.5" stroke-dasharray="5 4"/>`;
-  if (elapsed > 1) s += `<polyline points="${ma.slice(0, elapsed).map((v, i) => `${pad.l + i * bw + bw / 2},${y(v)}`).join(" ")}" fill="none" stroke="${DK.ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
-  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="${DK.line}" stroke-width="1"/>`;
+  if (plan > 0) s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(plan)}" y2="${y(plan)}" stroke="#15172e" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  if (elapsed > 1) s += `<polyline points="${ma.slice(0, elapsed).map((v, i) => `${pad.l + i * bw + bw / 2},${y(v)}`).join(" ")}" fill="none" stroke="#d99700" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="1.5"/>`;
   el.innerHTML = svgEl(w, h, s);
   attachTip(el, items);
   el.querySelectorAll("[data-day]").forEach((r) => r.addEventListener("click", () => {
@@ -672,12 +769,12 @@ function drawDow(m) {
   const items = [];
   avg.forEach((v, i) => {
     const x = pad.l + i * bw + (bw - bar) / 2, t = pad.t + ih - (v / max) * ih, hh = pad.t + ih - t, r = Math.min(3, hh);
-    if (v > 0) s += `<path d="M${x},${pad.t + ih} V${t + r} Q${x},${t} ${x + r},${t} H${x + bar - r} Q${x + bar},${t} ${x + bar},${t + r} V${pad.t + ih} Z" fill="${i === top && v > 0 ? DK.amber : "#3a4560"}"/>`;
+    if (v > 0) s += `<path d="M${x},${pad.t + ih} V${t + r} Q${x},${t} ${x + r},${t} H${x + bar - r} Q${x + bar},${t} ${x + bar},${t + r} V${pad.t + ih} Z" fill="${i === top && v > 0 ? "#ff3b3b" : "#1f5bff"}"/>`;
     s += `<text class="ax" x="${pad.l + i * bw + bw / 2}" y="${h - 5}" text-anchor="middle">${DOW[(i + 1) % 7]}</text>`;
     s += `<rect class="hit" data-i="${i}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
     items.push({ html: `${DOW[(i + 1) % 7]}<br>avg <b>${fmt(v, { dec: 0 })}</b> · ${cnt[i]} days`, y: t });
   });
-  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="${DK.line}"/>`;
+  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="1.5"/>`;
   el.innerHTML = svgEl(w, h, s);
   attachTip(el, items);
 }
@@ -729,6 +826,223 @@ function drawTop(list) {
     ? `<thead><tr><th>#</th><th class="nm">Item</th><th>N</th><th>Total</th><th>Share</th></tr></thead><tbody>${top.map((t, i) =>
       `<tr><td>${i + 1}</td><td class="nm"><i style="background:${DKC[t.cat]}"></i>${esc(t.name)}</td><td>${t.n}</td><td>${kfmt(t.v)}</td><td>${pct(t.v / total)}</td></tr>`).join("")}</tbody>`
     : `<tbody><tr><td class="dk-empty">No spending yet.</td></tr></tbody>`;
+}
+
+/* ---------- Deep dive: distribution, volatility, forecast ---------- */
+const mean = (a) => (a.length ? a.reduce((p, v) => p + v, 0) / a.length : 0);
+const sdev = (a) => { if (a.length < 2) return 0; const m = mean(a); return Math.sqrt(a.reduce((p, v) => p + (v - m) ** 2, 0) / (a.length - 1)); };
+const quant = (a, q) => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), i = (s.length - 1) * q, lo = Math.floor(i); return s[lo] + (s[Math.min(lo + 1, s.length - 1)] - s[lo]) * (i - lo); };
+const skew = (a) => { const s = sdev(a), m = mean(a); return a.length > 2 && s ? a.reduce((p, v) => p + ((v - m) / s) ** 3, 0) / a.length : 0; };
+const erf = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)); const y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
+const ncdf = (z) => 0.5 * (1 + erf(z / Math.SQRT2));
+const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const addDays = (k, n) => { const d = new Date(k + "T00:00:00"); d.setDate(d.getDate() + n); return dayKey(d); };
+
+// Daily spend for every calendar day in [start, end], per category too.
+function dailyWindow(start, end) {
+  const idx = new Map(), days = [];
+  for (let k = start; k <= end; k = addDays(k, 1)) { idx.set(k, days.length); days.push({ k, v: 0, c: { food: 0, shopping: 0, other: 0 } }); }
+  S.entries.forEach((e) => {
+    if (!SPEND.has(e.cat) || !idx.has(e.date)) return;
+    const d = days[idx.get(e.date)]; d.v += amt(e); d.c[e.cat] += amt(e);
+  });
+  return days;
+}
+
+// History used for the statistics: up to 90 completed days ending yesterday (or the viewed month's last day).
+function history(m) {
+  const t = todayKey(), cur = monthOf(t);
+  const end = m < cur ? `${m}-${pad(daysIn(m))}` : addDays(t, -1);
+  const floor = `${addMonths(m, -5)}-01`;
+  const first = S.entries.filter((e) => e.date && SPEND.has(e.cat)).reduce((a, e) => (e.date < a ? e.date : a), end);
+  let start = addDays(end, -89);
+  if (start < floor) start = floor;
+  if (start < first) start = first;
+  return start <= end ? dailyWindow(start, end) : [];
+}
+
+function renderDeep(m, ctx) {
+  const H = history(m), vals = H.map((d) => d.v);
+  const mu = mean(vals), sd = sdev(vals), n = vals.length;
+  $("#dpMeta").textContent = n ? `${n} day${n > 1 ? "s" : ""} · ${fmtDate(H[0].k)} – ${fmtDate(H[n - 1].k)}` : "needs a few days of history";
+
+  // forecast: balance at month end, normal model on daily spend
+  const { pool, spend, dim, elapsed, isCur, daily } = ctx;
+  const B = pool - spend, R = isCur ? dim - elapsed : 0;
+  const expEnd = B - mu * R, sdEnd = sd * Math.sqrt(R);
+  const pOk = !isCur ? (B >= 0 ? 1 : 0) : sdEnd > 0 ? ncdf(expEnd / sdEnd) : expEnd >= 0 ? 1 : 0;
+  const today = isCur ? daily[elapsed - 1] || 0 : null;
+  const zToday = isCur && sd ? (today - mu) / sd : null;
+  const outl = H.filter((d) => sd && (d.v - mu) / sd > 2).length;
+
+  const tiles = [
+    ["P(month ends ≥ 0)", n >= 3 || !isCur ? pct(pOk) : "—", isCur ? "chance you don't run out" : "realised", n >= 3 || !isCur ? tone(pOk >= 0.7) + (pOk < 0.4 ? "" : "") : ""],
+    ["Expected end", isCur && n >= 3 ? fmt(expEnd, { dec: 0 }) : "—", isCur && n >= 3 ? `90%: ${kfmt(expEnd - 1.645 * sdEnd)} … ${kfmt(expEnd + 1.645 * sdEnd)}` : "", isCur && n >= 3 ? tone(expEnd >= 0) : ""],
+    ["Mean / day  μ", n ? fmt(mu, { dec: 0 }) : "—", `median ${fmt(quant(vals, 0.5), { dec: 0 })}`, ""],
+    ["Std dev  σ", n > 1 ? fmt(sd, { dec: 0 }) : "—", `CV ${mu ? pct(sd / mu) : "—"} · ${mu && sd / mu > 1 ? "lumpy" : "steady"}`, ""],
+    ["P90 day", n ? fmt(quant(vals, 0.9), { dec: 0 }) : "—", `1 day in 10 costs more`, ""],
+    ["Skew", n > 2 ? skew(vals).toFixed(2) : "—", n > 2 ? (skew(vals) > 1 ? "few big days drive it" : "evenly spread") : "", ""],
+    ["Today z-score", zToday == null ? "—" : (zToday >= 0 ? "+" : "") + zToday.toFixed(2) + "σ", zToday == null ? "" : Math.abs(zToday) < 1 ? "a normal day" : zToday > 0 ? "heavier than usual" : "lighter than usual", zToday == null ? "" : tone(zToday <= 1)],
+    ["Outlier days", n ? `${outl}` : "—", "over μ + 2σ", outl ? "dn" : ""],
+  ];
+  $("#dpTiles").innerHTML = tiles.map(([k, v, s, c]) => `<div class="dk-tile"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`).join("");
+
+  drawCone(ctx, { mu, sd, n });
+  drawBand(H, m);
+  drawHist(vals, mu, sd);
+  drawTickets(m);
+  drawHeat(m);
+  drawRisk(H);
+}
+
+// Month-end forecast: actual balance so far, then expected path with 1σ and 2σ cones.
+function drawCone({ pool, dim, elapsed, isCur, daily }, { mu, sd, n }) {
+  const el = $("#chCone");
+  const w = Math.max(280, el.clientWidth || 600), h = 210, pad = { t: 12, r: 10, b: 22, l: 48 };
+  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const bal = [pool]; daily.forEach((v, i) => bal.push(bal[i] - v));      // bal[d] = after day d
+  const live = isCur && n >= 3;
+  const B = bal[elapsed], R = dim - elapsed;
+  const at = (d, k) => B - mu * (d - elapsed) + k * sd * Math.sqrt(Math.max(0, d - elapsed));
+  const ys = [pool, 0, ...bal.slice(0, elapsed + 1)];
+  if (live) ys.push(at(dim, 2), at(dim, -2));
+  let lo = Math.min(...ys), hi = Math.max(...ys);
+  const span = niceMax(hi - Math.min(0, lo)), base = lo < 0 ? -niceMax(-lo) : 0, top = Math.max(span + base, niceMax(hi));
+  const x = (d) => pad.l + (d / dim) * iw, y = (v) => pad.t + ih - ((v - base) / (top - base)) * ih;
+  let s = "";
+  for (let i = 0; i <= 4; i++) { const v = base + ((top - base) / 4) * i; s += `<line class="grid-l" x1="${pad.l}" x2="${w - pad.r}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${pad.l - 6}" y="${y(v) + 3}" text-anchor="end">${fmtShort(v)}</text>`; }
+  if (live && R > 0) {
+    const band = (k) => { const up = [], dn = []; for (let d = elapsed; d <= dim; d++) { up.push(`${x(d)},${y(at(d, k))}`); dn.unshift(`${x(d)},${y(at(d, -k))}`); } return up.concat(dn).join(" "); };
+    s += `<polygon points="${band(2)}" fill="#cfdcff"/><polygon points="${band(1)}" fill="#9db4ff"/>`;
+    s += `<line x1="${x(elapsed)}" y1="${y(B)}" x2="${x(dim)}" y2="${y(at(dim, 0))}" stroke="#1f5bff" stroke-width="2" stroke-dasharray="5 4"/>`;
+  }
+  s += `<line x1="${x(0)}" y1="${y(pool)}" x2="${x(dim)}" y2="${y(0)}" stroke="#8a8daa" stroke-width="1.5" stroke-dasharray="2 4"/>`;
+  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(0)}" y2="${y(0)}" stroke="#e5242b" stroke-width="2"/>`;
+  if (elapsed) s += `<polyline points="${bal.slice(0, elapsed + 1).map((v, d) => `${x(d)},${y(v)}`).join(" ")}" fill="none" stroke="#15172e" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(elapsed)}" cy="${y(B)}" r="5" fill="#ffd23f" stroke="#15172e" stroke-width="2"/>`;
+  [0, 10, 20, dim].forEach((d) => (s += `<text class="ax" x="${x(d)}" y="${h - 6}" text-anchor="middle">${d || 1}</text>`));
+  const items = [];
+  for (let d = 0; d <= dim; d++) {
+    s += `<rect class="hit" data-i="${d}" x="${x(d) - iw / dim / 2}" y="${pad.t}" width="${iw / dim}" height="${ih}"/>`;
+    const lbl = d === 0 ? "start" : fmtDate(`${S.view}-${pad2(d)}`);
+    items.push(d <= elapsed ? { html: `${lbl}<br>balance <b>${fmt(bal[d], { dec: 0 })}</b>`, y: y(bal[d]) }
+      : live ? { html: `${lbl}<br>expected <b>${fmt(at(d, 0), { dec: 0 })}</b><br>1σ ${kfmt(at(d, -1))} … ${kfmt(at(d, 1))}`, y: y(at(d, 0)) }
+      : { html: `${lbl}<br>no forecast yet`, y: pad.t + ih / 2 });
+  }
+  el.innerHTML = svgEl(w, h, s);
+  attachTip(el, items);
+}
+
+// Volatility: each day's spend against its rolling 14-day mean ± 2σ. Points outside the band are outliers.
+function drawBand(H, m) {
+  const el = $("#chBand");
+  const D = H.slice(-60), vals = D.map((d) => d.v), N = D.length;
+  if (N < 3) { el.innerHTML = `<p class="dk-empty">Needs at least 3 days of history.</p>`; return; }
+  const roll = D.map((_, i) => { const a = vals.slice(Math.max(0, i - 13), i + 1); const mu = mean(a), sd = sdev(a); return { mu, lo: Math.max(0, mu - 2 * sd), hi: mu + 2 * sd }; });
+  const w = Math.max(280, el.clientWidth || 600), h = 180, pad = { t: 10, r: 8, b: 22, l: 44 };
+  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
+  const max = niceMax(Math.max(...vals, ...roll.map((r) => r.hi)));
+  const x = (i) => pad.l + (N === 1 ? iw / 2 : (i / (N - 1)) * iw), y = (v) => pad.t + ih - (v / max) * ih;
+  let s = yGrid(w, h, pad, max, 3);
+  s += `<polygon points="${roll.map((r, i) => `${x(i)},${y(r.hi)}`).concat(roll.map((r, i) => `${x(i)},${y(r.lo)}`).reverse()).join(" ")}" fill="#fff1b8"/>`;
+  s += `<polyline points="${roll.map((r, i) => `${x(i)},${y(r.mu)}`).join(" ")}" fill="none" stroke="#d99700" stroke-width="2" stroke-linejoin="round"/>`;
+  const items = [];
+  D.forEach((d, i) => {
+    const out = d.v > roll[i].hi && i >= 6;
+    s += `<circle cx="${x(i)}" cy="${y(d.v)}" r="${out ? 5.5 : 3.5}" fill="${out ? "#e5242b" : "#1f5bff"}" stroke="#fff" stroke-width="1.5"/>`;
+    s += `<rect class="hit" data-i="${i}" x="${x(i) - iw / N / 2}" y="${pad.t}" width="${iw / N}" height="${ih}"/>`;
+    items.push({ html: `${fmtDate(d.k)}<br><b>${fmt(d.v, { dec: 0 })}</b> · avg ${kfmt(roll[i].mu)}${out ? "<br>outlier" : ""}`, y: y(d.v) });
+  });
+  [0, Math.floor((N - 1) / 2), N - 1].forEach((i) => { const [, mo, dd] = D[i].k.split("-"); s += `<text class="ax" x="${x(i)}" y="${h - 6}" text-anchor="${i === 0 ? "start" : i === N - 1 ? "end" : "middle"}">${Number(dd)} ${MONTHS[Number(mo) - 1]}</text>`; });
+  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="1.5"/>`;
+  el.innerHTML = svgEl(w, h, s);
+  attachTip(el, items);
+}
+
+// Distribution of daily spend with mean and ±1σ.
+function drawHist(vals, mu, sd) {
+  const el = $("#chHist");
+  if (vals.length < 3) { el.innerHTML = `<p class="dk-empty">Needs at least 3 days of history.</p>`; return; }
+  const maxV = Math.max(...vals), step = niceMax(maxV / 8) || 1, bins = Math.max(1, Math.ceil((maxV + 0.01) / step));
+  const cnt = Array(bins).fill(0); vals.forEach((v) => cnt[Math.min(bins - 1, Math.floor(v / step))]++);
+  const w = Math.max(240, el.clientWidth || 360), h = 170, pad = { t: 10, r: 6, b: 22, l: 30 };
+  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b, xmax = bins * step;
+  const x = (v) => pad.l + (v / xmax) * iw, cmax = Math.max(...cnt), y = (c) => pad.t + ih - (c / cmax) * ih;
+  let s = "";
+  if (sd) s += `<rect x="${x(Math.max(0, mu - sd))}" y="${pad.t}" width="${x(Math.min(xmax, mu + sd)) - x(Math.max(0, mu - sd))}" height="${ih}" fill="#fff1b8"/>`;
+  for (let i = 0; i <= 2; i++) { const c = Math.round((cmax / 2) * i); s += `<text class="ax" x="${pad.l - 5}" y="${y(c) + 3}" text-anchor="end">${c}</text>`; }
+  const items = [];
+  cnt.forEach((c, i) => {
+    const x0 = x(i * step) + 1, bw = Math.max(1, x((i + 1) * step) - x(i * step) - 2);
+    if (c) { const t = y(c), r = Math.min(3, pad.t + ih - t); s += `<path d="M${x0},${pad.t + ih} V${t + r} Q${x0},${t} ${x0 + r},${t} H${x0 + bw - r} Q${x0 + bw},${t} ${x0 + bw},${t + r} V${pad.t + ih} Z" fill="#1f5bff"/>`; }
+    s += `<rect class="hit" data-i="${i}" x="${x(i * step)}" y="${pad.t}" width="${x(step) - pad.l}" height="${ih}"/>`;
+    items.push({ html: `${fmtShort(i * step)}–${fmtShort((i + 1) * step)}<br><b>${c}</b> day${c === 1 ? "" : "s"} · ${pct(c / vals.length)}`, y: y(c) });
+  });
+  s += `<line x1="${x(mu)}" x2="${x(mu)}" y1="${pad.t - 4}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="2"/><text class="ax strong" x="${x(mu) + 4}" y="${pad.t + 6}">μ ${kfmt(mu)}</text>`;
+  [0, Math.round(bins / 2), bins].forEach((i) => (s += `<text class="ax" x="${x(i * step)}" y="${h - 6}" text-anchor="${i === 0 ? "start" : i === bins ? "end" : "middle"}">${fmtShort(i * step)}</text>`));
+  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="1.5"/>`;
+  el.innerHTML = svgEl(w, h, s);
+  attachTip(el, items);
+}
+
+// Ticket sizes this month: how many purchases, and how much of the money, in each size band.
+function drawTickets(m) {
+  const tx = inMonth(m).filter((e) => SPEND.has(e.cat) && amt(e) > 0).map(amt);
+  const total = tx.reduce((a, v) => a + v, 0);
+  const B = [[0, 50], [50, 100], [100, 200], [200, 500], [500, 1000], [1000, Infinity]];
+  const rows = B.map(([a, b]) => { const t = tx.filter((v) => v >= a && v < b); return { l: b === Infinity ? `${kfmt(a)}+` : `${kfmt(a)}–${kfmt(b)}`, n: t.length, v: t.reduce((p, x) => p + x, 0) }; });
+  const nMax = Math.max(1, ...rows.map((r) => r.n));
+  $("#dpTickets").innerHTML = tx.length ? `<thead><tr><th>Size ฿</th><th class="nm">Purchases</th><th>N</th><th class="nm">Money</th><th>Share</th></tr></thead><tbody>${rows.map((r) => `<tr>
+    <td>${r.l}</td><td class="bar"><span><b style="width:${(r.n / nMax) * 100}%;background:#1f5bff"></b></span></td><td>${r.n}</td>
+    <td class="bar"><span><b style="width:${total ? (r.v / total) * 100 : 0}%;background:#e5242b"></b></span></td><td>${pct(total ? r.v / total : 0)}</td></tr>`).join("")}</tbody>`
+    : `<tbody><tr><td class="dk-empty">No purchases this month.</td></tr></tbody>`;
+}
+
+// Calendar heatmap of daily spend, up to 6 months, one blue ramp.
+function drawHeat(m) {
+  const el = $("#chHeat");
+  const t = todayKey(), end = m < monthOf(t) ? `${m}-${pad(daysIn(m))}` : t;
+  const start0 = `${addMonths(m, -5)}-01`;
+  const sd = new Date(start0 + "T00:00:00"); sd.setDate(sd.getDate() - ((sd.getDay() + 6) % 7));   // back to Monday
+  const D = dailyWindow(dayKey(sd), end);
+  const nz = D.filter((d) => d.v > 0 && d.k >= start0).map((d) => d.v);
+  const cuts = [0.2, 0.4, 0.6, 0.8].map((q) => quant(nz, q));
+  const RAMP = ["#f3f1ea", "#d6e1ff", "#9db4ff", "#5a83ff", "#1f5bff", "#0d2f9e"];
+  const lvl = (v) => (v <= 0 ? 0 : 1 + cuts.filter((c) => v > c).length);
+  const weeks = Math.ceil(D.length / 7), cell = Math.max(9, Math.min(16, Math.floor(((el.clientWidth || 600) - 30) / weeks) - 2)), gap = 2;
+  const w = 30 + weeks * (cell + gap), h = 16 + 7 * (cell + gap);
+  let s = "";
+  ["Mon", "", "Wed", "", "Fri", "", ""].forEach((d, i) => d && (s += `<text class="ax" x="0" y="${16 + i * (cell + gap) + cell - 2}">${d}</text>`));
+  const items = [];
+  let lastMo = "";
+  D.forEach((d, i) => {
+    const wk = Math.floor(i / 7), dow = i % 7, x = 30 + wk * (cell + gap), y = 16 + dow * (cell + gap);
+    if (d.k < start0) return;
+    const mo = d.k.slice(0, 7);
+    if (mo !== lastMo && dow <= 1) { s += `<text class="ax" x="${x}" y="10">${MONTHS[Number(mo.slice(5)) - 1]}</text>`; lastMo = mo; }
+    s += `<rect x="${x}" y="${y}" width="${cell}" height="${cell}" rx="3" fill="${RAMP[lvl(d.v)]}" ${d.k === t ? 'stroke="#15172e" stroke-width="2"' : ""}/>`;
+    s += `<rect class="hit" data-i="${items.length}" x="${x - 1}" y="${y - 1}" width="${cell + 2}" height="${cell + 2}"/>`;
+    items.push({ html: `${fmtDate(d.k)}<br><b>${fmt(d.v, { dec: 0 })}</b>`, y });
+  });
+  el.innerHTML = `<div class="heat-scroll">${svgEl(w, h, s)}</div>`;
+  $("#dpHeatLeg").innerHTML = `less ${RAMP.map((c) => `<i style="background:${c}"></i>`).join("")} more`;
+  attachTip(el, items);
+  const sc = el.querySelector(".heat-scroll"); sc.scrollLeft = sc.scrollWidth;
+}
+
+// Category risk: average and swing per day, and how much of the total day-to-day swing each one causes.
+function drawRisk(H) {
+  const tot = H.map((d) => d.v), mt = mean(tot), vt = sdev(tot) ** 2;
+  const rows = ["food", "shopping", "other"].map((id) => {
+    const a = H.map((d) => d.c[id]), mu = mean(a), sd = sdev(a);
+    const cov = a.length > 1 ? a.reduce((p, v, i) => p + (v - mu) * (tot[i] - mt), 0) / (a.length - 1) : 0;
+    return { id, mu, sd, cv: mu ? sd / mu : NaN, max: Math.max(0, ...a), share: vt ? cov / vt : NaN, active: a.filter((v) => v > 0).length };
+  });
+  $("#dpRisk").innerHTML = H.length > 1 ? `<thead><tr><th>Category</th><th>μ/day</th><th>σ/day</th><th>CV</th><th>Max</th><th>Days</th><th></th><th>Swing</th></tr></thead><tbody>${rows.map((r) => `<tr>
+    <td><i style="background:${DKC[r.id]}"></i>${CAT[r.id].label}</td><td>${kfmt(r.mu)}</td><td>${kfmt(r.sd)}</td><td>${Number.isFinite(r.cv) ? r.cv.toFixed(2) : "—"}</td>
+    <td>${kfmt(r.max)}</td><td>${pct(r.active / H.length)}</td>
+    <td class="bar sm"><span><b style="width:${Math.max(0, Math.min(1, r.share || 0)) * 100}%;background:${DKC[r.id]}"></b></span></td><td>${pct(r.share)}</td></tr>`).join("")}</tbody>`
+    : `<tbody><tr><td class="dk-empty">Needs a few days of history.</td></tr></tbody>`;
 }
 
 /* =========================================================
@@ -874,7 +1188,7 @@ function wireUI() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.target.matches?.(".fill-inp") && e.key === "Enter") { e.preventDefault(); fill(e.target.dataset.fill, e.target.value); }
-    if (e.key === "Escape") { if (S.editing) cancelEdit(); closeSheet(); }
+    if (e.key === "Escape") { if (S.editing) cancelEdit(); closeSheet(); openChat(false); }
   });
   document.addEventListener("focusout", (e) => { if (e.target.matches?.(".fill-inp") && e.target.value) fill(e.target.dataset.fill, e.target.value); });
 
@@ -909,6 +1223,24 @@ function wireUI() {
   });
 
   let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(renderInsights, 120); });
+  chatHead();
+  $("#chatClose").addEventListener("click", () => openChat(false));
+  $("#chatTpl").addEventListener("click", () => { openChat(false); openSheet(); });
+  $("#chatForm").addEventListener("submit", chatAdd);
+  $("#chatName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#chatAmt").focus(); } });
+  $("#chatCats").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ccat]"); if (!b) return;
+    S.chatCat = b.dataset.ccat;
+    $("#chatCats").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+  });
+  $("#chatList").addEventListener("change", (e) => { if (e.target.dataset.f) chatSave(e.target); });
+  $("#chatList").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.f) { e.preventDefault(); e.target.blur(); } });
+  $("#chatList").addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-cdel]"); if (!b) return;
+    const it = S.entries.find((x) => x.id === b.dataset.cdel); if (!it) return;
+    await S.store.remove(it.id);
+    toast(`Removed ${it.name}`, "Undo", () => S.store.put(it.id, it));
+  });
   $("#btnDayToday").addEventListener("click", () => { S.day = null; renderDay(); });
 
   // roll over at midnight / when returning to the app
@@ -916,6 +1248,7 @@ function wireUI() {
   const rollover = async () => {
     const t = todayKey();
     if (t !== lastDay) {
+      if (monthOf(t) !== monthOf(lastDay) && S.view === monthOf(lastDay)) S.view = monthOf(t);  // month ended: follow it
       lastDay = t; S.day = null;
       if (!$("#fAmt").value) $("#fDate").value = t;
     }
