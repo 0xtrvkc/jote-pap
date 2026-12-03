@@ -7,13 +7,12 @@
 //
 // Leave `firebase` as null and the app runs on this device only (localStorage).
 window.JOTE_CONFIG = {
-  firebase: null,
-  // firebase: {
-  //   apiKey: "...",
-  //   authDomain: "your-project.firebaseapp.com",
-  //   projectId: "your-project",
-  //   storageBucket: "your-project.appspot.com",
-  //   messagingSenderId: "...",
-  //   appId: "..."
-  // },
+  firebase: {
+    apiKey: "AIzaSyA1fQcb7Z0tSFGXiKV46NZklInrwqwP1pE",
+    authDomain: "jote-pap.firebaseapp.com",
+    projectId: "jote-pap",
+    storageBucket: "jote-pap.firebasestorage.app",
+    messagingSenderId: "407552458121",
+    appId: "1:407552458121:web:06250e443ac06a7dca7558",
+  },
 };

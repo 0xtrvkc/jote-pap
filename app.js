@@ -261,11 +261,11 @@ async function googleSignIn() {
   const { auth, authM } = fbAuth;
   const provider = new authM.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
-  const standalone = window.navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  // popup first: redirect sign-in is unreliable in Safari when the app and auth domains differ
   try {
-    if (standalone) await authM.signInWithRedirect(auth, provider);
-    else await authM.signInWithPopup(auth, provider);
+    await authM.signInWithPopup(auth, provider);
   } catch (e) {
+    if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") return;
     if (/popup/.test(e.code || "")) return authM.signInWithRedirect(auth, provider);
     $("#loginNote").textContent = e.message;
   }
