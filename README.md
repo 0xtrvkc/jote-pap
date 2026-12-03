@@ -3,7 +3,7 @@
 A fast money tracker you open from your iPhone home screen. Plain HTML/CSS/JS, no build step.
 
 - **Phone first**: what's left for today at the top, add an entry in two taps (category, then amount; recent names are one tap).
-- **Desktop**: entry panel on the left, analysis on the right (daily spending against budget, spent vs plan, categories, top items, last 6 months).
+- **Desktop**: entry panel on the left, a dark "desk" on the right: pace, burn rate, month-end projection, runway, daily spend with plan and 7-day average, category table against last month, weekday profile, stats, 6-month table and top items. On mobile it is the Insights tab.
 - **Monthly template**: fixed costs and salary are added on the 1st of each month. Water and electricity start blank; fill them in from the Month tab. Edit the template in Settings (tap the avatar).
 
 ## How the numbers work

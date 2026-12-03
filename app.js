@@ -471,32 +471,6 @@ function renderMonth() {
     : `<p class="empty">No spending recorded in ${monthName(m)}.</p>`;
 }
 
-/* ---------- Insights ---------- */
-function renderInsights() {
-  const m = S.view;
-  const st = monthStats(m);
-  const kpis = [
-    ["Income", st.income, CAT.income.chip],
-    ["Fixed", st.fixed, CAT.fixed.chip],
-    ["Spent", st.spend, CAT.food.chip],
-    ["Saved", st.saving, CAT.saving.chip],
-    ["Left", st.left, "#ffffff"],
-  ];
-  $("#kpis").innerHTML = kpis.map(([k, v, c]) =>
-    `<div class="kpi"><div class="k"><i style="background:${c}"></i>${k}</div><div class="v">${fmt(v, { dec: 0 })}</div></div>`).join("");
-
-  // daily series
-  const dim = st.dim;
-  const daily = Array.from({ length: dim }, () => 0);
-  st.list.forEach((e) => { if (SPEND.has(e.cat)) daily[Number(e.date.slice(8)) - 1] += amt(e); });
-  const plan = st.pool > 0 ? st.pool / dim : 0;
-  drawDaily($("#chDaily"), daily, plan, m);
-  renderDay();
-  drawCats(st);
-  drawTop(st.list);
-  drawMonths(m);
-}
-
 function svgEl(w, h, inner) { return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img">${inner}</svg>`; }
 function niceMax(v) {
   if (v <= 0) return 100;
@@ -537,30 +511,117 @@ function attachTip(container, items) {
   });
 }
 
-function drawDaily(el, daily, plan, m) {
-  const w = Math.max(280, el.clientWidth || 600), h = 200;
-  const pad = { t: 12, r: 8, b: 22, l: 44 };
-  const max = niceMax(Math.max(plan * 1.15, ...daily));
+/* ---------- Insights: the desk ---------- */
+// Category colors tuned for the dark desk (validated: lightness band, CVD and contrast on #11141d).
+const DKC = { food: "#ef5a5a", shopping: "#4a7dff", other: "#d15fc4", fixed: "#bb8f22", saving: "#2bb5a0", income: "#2bb5a0" };
+const DK = { up: "#3ad08a", dn: "#ff5d66", amber: "#ffc53d", ink: "#e6e8ef", mute: "#7d8399", track: "#1b2030", line: "#2a3042" };
+const kfmt = (n) => { const a = Math.abs(n); return (n < 0 ? "-" : "") + (a >= 1000 ? (a / 1000).toFixed(a >= 100000 ? 0 : 1).replace(/\.0$/, "") + "k" : String(Math.round(a))); };
+const pct = (v, d = 0) => (Number.isFinite(v) ? (v * 100).toFixed(d) + "%" : "—");
+const tone = (good) => (good ? "up" : "dn");
+
+// Spending of one month, per day (1-based index - 1), and how many of its days have passed.
+function monthSeries(m) {
+  const st = monthStats(m), dim = st.dim, t = todayKey(), cur = monthOf(t);
+  const daily = Array.from({ length: dim }, () => 0);
+  st.list.forEach((e) => { if (SPEND.has(e.cat)) daily[Number(e.date.slice(8)) - 1] += amt(e); });
+  const elapsed = m === cur ? Number(t.slice(8)) : m < cur ? dim : 0;
+  return { st, dim, daily, elapsed, isCur: m === cur };
+}
+
+function renderInsights() {
+  const m = S.view;
+  const { st, dim, daily, elapsed, isCur } = monthSeries(m);
+  const { pool, spend, income, fixed, saving } = st;
+  const plan = pool > 0 ? pool / dim : 0;
+  const burn = elapsed ? spend / elapsed : 0;
+  const proj = elapsed ? burn * dim : 0;
+  const pace = pool * (elapsed / dim);
+  const paceD = pace - spend;                              // + under pace (good), - over
+  const daysAfter = dim - elapsed;                         // days still to come after today
+  const safe = isCur ? st.left / Math.max(1, daysAfter) : elapsed ? null : plan;
+  const spendTx = st.list.filter((e) => SPEND.has(e.cat) && amt(e) > 0);
+
+  // header
+  $("#dkMeta").textContent = `${monthName(m).toUpperCase()} · D${elapsed}/${dim} · ${pct(elapsed / dim)} ELAPSED`;
+  const badge = $("#dkBadge");
+  const [bt, bc] = !elapsed ? ["PLANNED", ""] : isCur ? (paceD >= 0 ? ["ON PACE", "up"] : ["OVER PACE", "dn"]) : st.left >= 0 ? ["CLOSED IN BUDGET", "up"] : ["CLOSED OVER", "dn"];
+  badge.textContent = bt; badge.className = "dk-badge " + bc;
+
+  // tiles
+  const tiles = [
+    ["Left", fmt(st.left, { dec: 0 }), `${pct(pool ? st.left / pool : NaN)} of spendable`, tone(st.left >= 0)],
+    [isCur ? "Safe / day" : "Plan / day", safe == null ? "—" : fmt(safe, { dec: 0 }), isCur ? `next ${daysAfter} day${daysAfter === 1 ? "" : "s"}` : `pool ÷ ${dim}`, safe == null ? "" : tone(safe >= 0)],
+    ["Burn / day", elapsed ? fmt(burn, { dec: 0 }) : "—", `plan ${fmt(plan, { dec: 0 })}`, elapsed ? tone(burn <= plan) : ""],
+    ["Pace", elapsed ? fmt(paceD, { sign: true, dec: 0 }) : "—", elapsed ? (paceD >= 0 ? "under pace" : "over pace") : "not started", elapsed ? tone(paceD >= 0) : ""],
+    ["Proj. month end", elapsed ? fmt(pool - proj, { dec: 0 }) : "—", elapsed ? `spend ${fmt(proj, { dec: 0 })}` : "", elapsed ? tone(pool - proj >= 0) : ""],
+    ["Spent", fmt(spend, { dec: 0 }), `${pct(pool ? spend / pool : NaN)} of spendable · ${spendTx.length} txns`, ""],
+    ["Income", fmt(income, { dec: 0 }), `spendable ${fmt(pool, { dec: 0 })}`, ""],
+    ["Fixed / income", pct(income ? fixed / income : NaN), fmt(fixed, { dec: 0 }), ""],
+    ["Savings rate", pct(income ? saving / income : NaN), fmt(saving, { dec: 0 }), saving > 0 ? "up" : ""],
+    ["Runway", burn > 0 ? `${Math.max(0, Math.floor(st.left / burn))}d` : "—", "days of cash at this burn", burn > 0 ? tone(st.left / burn >= daysAfter) : ""],
+  ];
+  $("#dkTiles").innerHTML = tiles.map(([k, v, s, c]) =>
+    `<div class="dk-tile"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="s">${s}</div></div>`).join("");
+
+  drawBullet({ pool, spend, pace, proj, elapsed, dim });
+  drawDaily($("#chDaily"), daily, plan, m, elapsed);
+  renderDay();
+  drawCats(m, st, elapsed);
+  drawDow(m);
+  drawStats(st, daily, plan, elapsed, spendTx);
+  drawMonths(m);
+  drawTop(st.list);
+}
+
+// Budget burn: one bar for the month. Track = spendable, fill = spent, ticks = where pace and the projection land.
+function drawBullet({ pool, spend, pace, proj, elapsed, dim }) {
+  const el = $("#dkBullet");
+  $("#dkBurnMeta").textContent = pool > 0 ? `${pct(spend / pool)} used · ${pct(elapsed / dim)} of month gone` : "no spendable money yet";
+  const w = Math.max(280, el.clientWidth || 600), h = 58, l = 2, r = 2, iw = w - l - r;
+  const max = Math.max(pool, spend, proj, 1);
+  const x = (v) => l + (Math.max(0, v) / max) * iw;
+  const over = spend > pace;
+  let s = `<rect x="${l}" y="10" width="${iw}" height="18" rx="4" fill="${DK.track}"/>`;
+  if (pool > 0) s += `<rect x="${l}" y="10" width="${x(pool) - l}" height="18" rx="4" fill="#232a3d"/>`;
+  if (spend > 0) s += `<rect x="${l}" y="10" width="${Math.max(4, x(spend) - l)}" height="18" rx="4" fill="${over ? DK.dn : "#4a7dff"}"/>`;
+  const tick = (v, col, label, anchor, dash) => `<line x1="${x(v)}" x2="${x(v)}" y1="4" y2="34" stroke="${col}" stroke-width="2" ${dash ? 'stroke-dasharray="3 3"' : ""}/>` +
+    `<text class="ax" x="${x(v)}" y="50" text-anchor="${anchor}">${label}</text>`;
+  if (elapsed && pool > 0) s += tick(pace, DK.amber, `pace ${kfmt(pace)}`, "middle");
+  if (elapsed && proj > 0) s += tick(proj, DK.ink, `proj ${kfmt(proj)}`, proj > max * 0.85 ? "end" : "middle", true);
+  s += `<text class="ax" x="${l}" y="50">0</text>`;
+  if (pool > 0 && Math.abs(x(pool) - x(pace)) > 60 && Math.abs(x(pool) - x(proj)) > 60) s += `<text class="ax" x="${x(pool)}" y="50" text-anchor="end">${kfmt(pool)}</text>`;
+  el.innerHTML = svgEl(w, h, s);
+}
+
+function drawDaily(el, daily, plan, m, elapsed) {
+  const w = Math.max(280, el.clientWidth || 600), h = 190;
+  const pad = { t: 10, r: 6, b: 20, l: 40 };
+  const max = niceMax(Math.max(plan * 1.2, ...daily));
   const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-  const bw = iw / daily.length;
-  const bar = Math.max(2, Math.min(18, bw - 2));
-  const y = (v) => pad.t + ih - (v / max) * ih;
+  const bw = iw / daily.length, bar = Math.max(2, Math.min(16, bw - 3));
+  const y = (v) => pad.t + ih - (Math.max(0, v) / max) * ih;
+  const today = todayKey();
+  // 7-day trailing average, only for days that have passed
+  const ma = daily.map((_, i) => { const a = daily.slice(Math.max(0, i - 6), i + 1); return a.reduce((p, v) => p + v, 0) / a.length; });
   let s = yGrid(w, h, pad, max);
   const items = [];
   daily.forEach((v, i) => {
-    const x = pad.l + i * bw + (bw - bar) / 2;
+    const day = i + 1, key = `${m}-${pad2(day)}`, x = pad.l + i * bw + (bw - bar) / 2;
     const over = plan > 0 && v > plan;
     if (v > 0) {
-      const top = y(v), hh = pad.t + ih - top, r = Math.min(4, bar / 2, hh);
-      s += `<path d="M${x},${pad.t + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${pad.t + ih} Z" fill="${over ? "#e5242b" : "#1f5bff"}"/>`;
+      const top = y(v), hh = pad.t + ih - top, r = Math.min(3, bar / 2, hh);
+      s += `<path d="M${x},${pad.t + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${pad.t + ih} Z" fill="${over ? DK.dn : "#4a7dff"}"/>`;
+    } else if (day <= elapsed) {
+      s += `<rect x="${x}" y="${pad.t + ih - 2}" width="${bar}" height="2" fill="${DK.line}"/>`;
     }
-    const day = i + 1;
-    if (day === 1 || day % 5 === 0) s += `<text class="ax" x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle">${day}</text>`;
-    s += `<rect class="hit" data-i="${i}" data-day="${m}-${pad2(day)}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
-    items.push({ html: `${fmtDate(`${m}-${pad2(day)}`)}<br><b>${fmt(v)}</b>${plan ? (over ? " · over" : " · within") + " budget" : ""}`, y: y(Math.max(v, 0)) });
+    if (key === today) s += `<rect x="${pad.l + i * bw + 0.5}" y="${pad.t}" width="${bw - 1}" height="${ih}" fill="none" stroke="${DK.amber}" stroke-width="1" stroke-dasharray="2 3" rx="3"/>`;
+    if (day === 1 || day % 5 === 0) s += `<text class="ax" x="${pad.l + i * bw + bw / 2}" y="${h - 5}" text-anchor="middle">${day}</text>`;
+    s += `<rect class="hit" data-i="${i}" data-day="${key}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
+    items.push({ html: `${fmtDate(key)}<br><b>${fmt(v)}</b>${plan ? ` · ${over ? "over" : "within"} plan` : ""}${day <= elapsed ? `<br>7d avg ${fmt(ma[i], { dec: 0 })}` : ""}`, y: y(v) });
   });
-  if (plan > 0) s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(plan)}" y2="${y(plan)}" stroke="#15172e" stroke-width="2"/>`;
-  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="1.5"/>`;
+  if (plan > 0) s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(plan)}" y2="${y(plan)}" stroke="${DK.amber}" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+  if (elapsed > 1) s += `<polyline points="${ma.slice(0, elapsed).map((v, i) => `${pad.l + i * bw + bw / 2},${y(v)}`).join(" ")}" fill="none" stroke="${DK.ink}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="${DK.line}" stroke-width="1"/>`;
   el.innerHTML = svgEl(w, h, s);
   attachTip(el, items);
   el.querySelectorAll("[data-day]").forEach((r) => r.addEventListener("click", () => {
@@ -570,53 +631,104 @@ function drawDaily(el, daily, plan, m) {
 }
 const pad2 = pad;
 
-function drawCats(st) {
-  const rows = ["food", "shopping", "other", "fixed", "saving"].map((id) => ({ c: CAT[id], v: sumBy(st.list, (e) => e.cat === id) }));
-  const total = rows.reduce((a, r) => a + r.v, 0);
-  const max = Math.max(1, ...rows.map((r) => r.v));
-  $("#chCats").innerHTML = rows.map((r) => `
-    <div class="catbar">
-      <span class="lbl"><i style="background:${r.c.color}"></i>${r.c.label}</span>
-      <span class="trk"><span class="fil" style="width:${Math.max(0, r.v / max) * 100}%;background:${r.c.color}"></span></span>
-      <span class="val">${fmt(r.v, { dec: 0 })}<small>${total ? Math.round((r.v / total) * 100) : 0}%</small></span>
-    </div>`).join("") + (st.income ? `<p class="muted small">Income this month ${fmt(st.income, { dec: 0 })}</p>` : "");
+// Category table: month to date, share, per day, and change against last month at the same point.
+function drawCats(m, st, elapsed) {
+  const lm = addMonths(m, -1), lmList = inMonth(lm), lmDim = daysIn(lm);
+  const cutoff = elapsed >= st.dim ? lmDim : Math.min(elapsed, lmDim);  // compare like for like
+  const spendTotal = st.spend;
+  const row = (id, base) => {
+    const v = sumBy(st.list, (e) => e.cat === id);
+    const lv = sumBy(lmList, (e) => e.cat === id && Number(e.date.slice(8)) <= cutoff);
+    const d = lv ? (v - lv) / Math.abs(lv) : null;
+    const share = base ? v / base : NaN;
+    const goodDir = id === "saving" ? d >= 0 : d <= 0;
+    return `<tr><td><i style="background:${DKC[id]}"></i>${CAT[id].label}</td>
+      <td class="bar"><span><b style="width:${Math.max(0, Math.min(1, share || 0)) * 100}%;background:${DKC[id]}"></b></span></td>
+      <td>${kfmt(v)}</td><td>${pct(share)}</td><td>${elapsed ? kfmt(v / elapsed) : "—"}</td>
+      <td class="${d == null ? "" : tone(goodDir)}">${d == null ? "—" : (d >= 0 ? "+" : "") + pct(d)}</td></tr>`;
+  };
+  $("#dkCats").innerHTML = `<thead><tr><th>Category</th><th></th><th>MTD</th><th>Share</th><th>/day</th><th>vs LM</th></tr></thead><tbody>
+    ${["food", "shopping", "other"].map((id) => row(id, spendTotal)).join("")}
+    <tr class="sep"><td colspan="6">share of income</td></tr>
+    ${["fixed", "saving"].map((id) => row(id, st.income)).join("")}</tbody>`;
+}
+
+// Average spend by weekday over the loaded months (up to today).
+function drawDow(m) {
+  const el = $("#chDow");
+  const end = m < monthOf(todayKey()) ? `${m}-${pad2(daysIn(m))}` : todayKey();
+  const firstEntry = S.entries.filter((e) => e.date && SPEND.has(e.cat)).reduce((a, e) => (e.date < a ? e.date : a), end);
+  const start = `${addMonths(m, -5)}-01` > firstEntry ? `${addMonths(m, -5)}-01` : firstEntry;
+  const sum = Array(7).fill(0), cnt = Array(7).fill(0);
+  for (let d = new Date(start + "T00:00:00"), e = new Date(end + "T00:00:00"); d <= e; d.setDate(d.getDate() + 1)) cnt[(d.getDay() + 6) % 7]++;
+  S.entries.forEach((e) => { if (SPEND.has(e.cat) && e.date >= start && e.date <= end) sum[(new Date(e.date + "T00:00:00").getDay() + 6) % 7] += amt(e); });
+  const avg = sum.map((v, i) => (cnt[i] ? v / cnt[i] : 0));
+  const days = cnt.reduce((a, b) => a + b, 0);
+  $("#dkDowMeta").textContent = `avg per day · ${days} days`;
+  const w = Math.max(240, el.clientWidth || 360), h = 150, pad = { t: 10, r: 4, b: 20, l: 40 };
+  const max = niceMax(Math.max(...avg)), iw = w - pad.l - pad.r, ih = h - pad.t - pad.b, bw = iw / 7, bar = Math.min(28, bw - 8);
+  const top = avg.indexOf(Math.max(...avg));
+  let s = yGrid(w, h, pad, max, 3);
+  const items = [];
+  avg.forEach((v, i) => {
+    const x = pad.l + i * bw + (bw - bar) / 2, t = pad.t + ih - (v / max) * ih, hh = pad.t + ih - t, r = Math.min(3, hh);
+    if (v > 0) s += `<path d="M${x},${pad.t + ih} V${t + r} Q${x},${t} ${x + r},${t} H${x + bar - r} Q${x + bar},${t} ${x + bar},${t + r} V${pad.t + ih} Z" fill="${i === top && v > 0 ? DK.amber : "#3a4560"}"/>`;
+    s += `<text class="ax" x="${pad.l + i * bw + bw / 2}" y="${h - 5}" text-anchor="middle">${DOW[(i + 1) % 7]}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
+    items.push({ html: `${DOW[(i + 1) % 7]}<br>avg <b>${fmt(v, { dec: 0 })}</b> · ${cnt[i]} days`, y: t });
+  });
+  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="${DK.line}"/>`;
+  el.innerHTML = svgEl(w, h, s);
+  attachTip(el, items);
+}
+
+function drawStats(st, daily, plan, elapsed, tx) {
+  const past = daily.slice(0, elapsed);
+  const sorted = [...past].sort((a, b) => a - b);
+  const median = sorted.length ? (sorted.length % 2 ? sorted[(sorted.length - 1) / 2] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2) : 0;
+  const maxV = Math.max(0, ...past), maxI = past.indexOf(maxV);
+  const big = tx.reduce((a, e) => (!a || amt(e) > amt(a) ? e : a), null);
+  // run of days at or under plan, ending yesterday (today is still open)
+  let streak = 0;
+  const isCur = S.view === monthOf(todayKey());
+  for (let i = (isCur ? elapsed - 1 : elapsed) - 1; i >= 0 && plan > 0 && past[i] <= plan; i--) streak++;
+  const rows = [
+    ["Biggest day", maxV ? `${fmt(maxV, { dec: 0 })} <small>${fmtDate(`${S.view}-${pad2(maxI + 1)}`)}</small>` : "—"],
+    ["Median day", elapsed ? fmt(median, { dec: 0 }) : "—"],
+    ["Biggest buy", big ? `${fmt(amt(big), { dec: 0 })} <small>${esc(big.name)}</small>` : "—"],
+    ["Avg ticket", tx.length ? fmt(sumBy(tx, () => true) / tx.length, { dec: 0 }) : "—"],
+    ["Days over plan", plan > 0 && elapsed ? `${past.filter((v) => v > plan).length} / ${elapsed}` : "—"],
+    ["No-spend days", elapsed ? `${past.filter((v) => v <= 0).length}` : "—"],
+    ["Under-plan streak", plan > 0 ? `${streak}d` : "—"],
+    ["Transactions", `${tx.length}`],
+  ];
+  $("#dkStats").innerHTML = rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("");
+}
+
+function drawMonths(m) {
+  const months = Array.from({ length: 6 }, (_, i) => addMonths(m, -i));
+  const vals = months.map((mm) => ({ mm, ...monthStats(mm) }));
+  const maxSpend = Math.max(1, ...vals.map((v) => v.spend));
+  $("#dkMonths").innerHTML = `<thead><tr><th>Month</th><th>Income</th><th>Fixed</th><th>Spend</th><th>Saved</th><th>Net</th></tr></thead><tbody>${
+    vals.map((v) => `<tr class="${v.mm === m ? "on" : !(v.income || v.fixed || v.spend || v.saving) ? "nil" : ""}"><td>${monthName(v.mm, true)} ${v.mm.slice(2, 4)}</td><td>${kfmt(v.income)}</td><td>${kfmt(v.fixed)}</td>
+      <td class="spark"><span style="width:${(v.spend / maxSpend) * 100}%"></span><em>${kfmt(v.spend)}</em></td><td>${kfmt(v.saving)}</td>
+      <td class="${v.income || v.spend || v.fixed ? tone(v.left >= 0) : ""}">${kfmt(v.left)}</td></tr>`).join("")}</tbody>`;
 }
 
 function drawTop(list) {
   const g = new Map();
-  list.filter((e) => SPEND.has(e.cat) && amt(e) > 0).forEach((e) => {
+  const spend = list.filter((e) => SPEND.has(e.cat) && amt(e) > 0);
+  const total = sumBy(spend, () => true);
+  spend.forEach((e) => {
     const k = (e.name || CAT[e.cat].label).trim().toLowerCase();
-    const t = g.get(k) || { name: (e.name || CAT[e.cat].label).trim(), v: 0, n: 0 };
+    const t = g.get(k) || { name: (e.name || CAT[e.cat].label).trim(), v: 0, n: 0, cat: e.cat };
     t.v += amt(e); t.n++; g.set(k, t);
   });
   const top = [...g.values()].sort((a, b) => b.v - a.v).slice(0, 8);
   $("#topItems").innerHTML = top.length
-    ? top.map((t) => `<li><span>${esc(t.name)} <small>×${t.n}</small></span><b>${fmt(t.v, { dec: 0 })}</b></li>`).join("")
-    : `<p class="empty">No spending yet.</p>`;
-}
-
-function drawMonths(m) {
-  const el = $("#chMonths");
-  const months = Array.from({ length: 6 }, (_, i) => addMonths(m, i - 5));
-  const vals = months.map((mm) => monthStats(mm));
-  const w = Math.max(260, el.clientWidth || 400), h = 190;
-  const pad = { t: 12, r: 8, b: 22, l: 46 };
-  const max = niceMax(Math.max(...vals.map((v) => v.spend)));
-  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-  const bw = iw / 6, bar = Math.min(36, bw - 12);
-  let s = yGrid(w, h, pad, max);
-  const items = [];
-  vals.forEach((v, i) => {
-    const x = pad.l + i * bw + (bw - bar) / 2;
-    const hh = (v.spend / max) * ih, top = pad.t + ih - hh, r = Math.min(4, hh);
-    if (v.spend > 0) s += `<path d="M${x},${pad.t + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + bar - r} Q${x + bar},${top} ${x + bar},${top + r} V${pad.t + ih} Z" fill="${months[i] === m ? "#1f5bff" : "#9db4ff"}"/>`;
-    s += `<text class="ax" x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle">${monthName(months[i], true)}</text>`;
-    s += `<rect class="hit" data-i="${i}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
-    items.push({ html: `${monthName(months[i])}<br>spent <b>${fmt(v.spend, { dec: 0 })}</b> · fixed ${fmt(v.fixed, { dec: 0 })}`, y: top });
-  });
-  s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="1.5"/>`;
-  el.innerHTML = svgEl(w, h, s);
-  attachTip(el, items);
+    ? `<thead><tr><th>#</th><th class="nm">Item</th><th>N</th><th>Total</th><th>Share</th></tr></thead><tbody>${top.map((t, i) =>
+      `<tr><td>${i + 1}</td><td class="nm"><i style="background:${DKC[t.cat]}"></i>${esc(t.name)}</td><td>${t.n}</td><td>${kfmt(t.v)}</td><td>${pct(t.v / total)}</td></tr>`).join("")}</tbody>`
+    : `<tbody><tr><td class="dk-empty">No spending yet.</td></tr></tbody>`;
 }
 
 /* =========================================================
