@@ -220,9 +220,14 @@ const S = {
 const FB_VER = "10.12.2";
 let fbAuth = null;
 
+// ?tour shows the landing page even on a device that already uses the app
+const TOUR = new URLSearchParams(location.search).has("tour");
+
 async function boot() {
   const cfg = window.JOTE_CONFIG || {};
   document.body.dataset.tab = S.tab;
+
+  if (TOUR) return showLogin();
 
   if (localStorage.getItem("jotepap.mode") === "local") return startLocal();
 
@@ -255,9 +260,13 @@ async function boot() {
   });
 }
 
+// First-time visitors get the landing page; anyone who has used the app on this device gets the plain sign-in card.
 function showLogin() {
   $("#app").hidden = true;
-  $("#login").hidden = false;
+  const landing = TOUR || !localStorage.getItem("jotepap.seen");
+  $("#landing").hidden = !landing;
+  $("#login").hidden = landing;
+  if (landing) import("./landing.js").then((m) => m.runDemo()).catch(() => {});
 }
 
 const AUTH_HINTS = {
@@ -275,7 +284,7 @@ async function googleSignIn() {
   const { auth, authM } = fbAuth;
   const provider = new authM.GoogleAuthProvider();
   provider.setCustomParameters({ prompt: "select_account" });
-  const note = $("#loginNote");
+  const note = $("#landing").hidden ? $("#loginNote") : $("#ldNote");
   note.textContent = "Opening Google sign-in...";
   // popup first: redirect sign-in is unreliable in Safari when the app and auth domains differ
   try {
@@ -296,7 +305,9 @@ function startLocal() {
 let started = false;
 async function start(store) {
   S.store = store;
+  localStorage.setItem("jotepap.seen", "1");
   $("#login").hidden = true;
+  $("#landing").hidden = true;
   $("#app").hidden = false;
   setAvatar();
   if (!started) { started = true; wireUI(); }
@@ -1289,6 +1300,13 @@ function wireUI() {
 
 $("#btnGoogle").addEventListener("click", googleSignIn);
 $("#btnLocal").addEventListener("click", startLocal);
-boot().catch((e) => { console.error(e); showLogin(); $("#loginNote").textContent = "Could not load sign-in: " + e.message; });
+$("#landing").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-go]"); if (!b) return;
+  if (TOUR) { location.href = location.pathname; return; }   // previewing: go back to the app
+  if (b.dataset.go === "google") {
+    if (fbAuth) googleSignIn(); else $("#ldNote").textContent = "Google sign-in is not set up on this copy. Use \"Try it now\" instead.";
+  } else startLocal();
+});
+boot().catch((e) => { console.error(e); showLogin(); $("#loginNote").textContent = $("#ldNote").textContent = "Could not load sign-in: " + e.message; });
 
 if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});

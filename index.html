@@ -23,6 +23,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Mitr:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="landing.css" />
 </head>
 <body>
   <!-- ============ LOGIN ============ -->
@@ -40,6 +41,149 @@
       <button id="btnLocal" class="btn btn-ghost" type="button">Use on this device only</button>
     </div>
   </section>
+
+  <!-- ============ LANDING (first-time visitors only) ============ -->
+  <div id="landing" class="landing" hidden>
+    <div class="ld-bg" aria-hidden="true">
+      <i class="sh s1"></i><i class="sh s2"></i><i class="sh s3"></i><i class="sh s4"></i><i class="sh s5"></i><i class="sh s6"></i>
+      <svg class="sh sq" viewBox="0 0 120 30"><path d="M4 15c10-14 20 14 30 0s20 14 30 0 20 14 30 0 16 10 22 4" /></svg>
+    </div>
+
+    <nav class="ld-nav">
+      <span class="ld-brand"><img src="icons/favicon.svg" alt="" width="36" height="36" /><b>Jote Pap</b><small>จดแป๊ป</small></span>
+      <button class="btn sm ld-go" data-go="local" type="button">Open the app</button>
+    </nav>
+
+    <header class="ld-hero">
+      <div class="ld-copy">
+        <span class="ld-tag">Money tracker · free · no ads</span>
+        <h1>Write it down.<br /><span class="hl">Takes a second.</span></h1>
+        <p class="ld-lead">Tap a category, type the amount, done. Jote Pap tells you how much you can still spend <b>today</b>, so the month never runs out before you do.</p>
+        <div class="ld-cta">
+          <button class="btn ld-btn-main" data-go="local" type="button">Try it now</button>
+          <button class="btn ld-btn-g" data-go="google" type="button">
+            <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.3-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.3-.4-3.5z"/></svg>
+            Sign in with Google
+          </button>
+        </div>
+        <p class="ld-fine">"Try it now" keeps everything on this device. No account needed.</p>
+        <p class="ld-note" id="ldNote"></p>
+      </div>
+
+      <!-- looping demo: a pretend phone adding three entries -->
+      <div class="ld-phone-wrap" aria-hidden="true">
+        <div class="ld-phone">
+          <div class="dm-top"><span class="dm-dot"></span><b>Jote Pap</b><span class="dm-mo">Dec</span></div>
+          <div class="dm-body">
+            <div class="dm-left"><small>Left today</small><b id="dmLeft">฿420</b><span class="dm-bar"><i id="dmBar"></i></span></div>
+            <div class="dm-pair"><div class="dm-spent"><small>Spent today</small><b id="dmSpent">฿0</b></div><div class="dm-month"><small>Month left</small><b id="dmMonth">฿8,240</b></div></div>
+            <div class="dm-form">
+              <div class="dm-cats"><span data-c="food"><i></i>Food</span><span data-c="shopping"><i></i>Shopping</span><span data-c="other"><i></i>Etc.</span></div>
+              <div class="dm-row"><span class="dm-inp" id="dmName"></span><span class="dm-inp amt" id="dmAmt"></span></div>
+              <span class="dm-add" id="dmAdd">Add</span>
+            </div>
+            <ul class="dm-list" id="dmList"></ul>
+          </div>
+          <span class="dm-finger" id="dmFinger"></span>
+        </div>
+        <span class="ld-sticker st1">2 taps</span>
+        <span class="ld-sticker st2">works offline</span>
+      </div>
+    </header>
+
+    <div class="ld-marquee" aria-hidden="true"><div class="mq-track">
+      <span class="mq c-food">Food</span><span class="mq c-shop">Shopping</span><span class="mq c-etc">Etc.</span><span class="mq c-fix">Fixed cost</span><span class="mq c-inc">Income</span><span class="mq c-sav">Saving</span>
+      <span class="mq c-food">Food</span><span class="mq c-shop">Shopping</span><span class="mq c-etc">Etc.</span><span class="mq c-fix">Fixed cost</span><span class="mq c-inc">Income</span><span class="mq c-sav">Saving</span>
+      <span class="mq c-food">Food</span><span class="mq c-shop">Shopping</span><span class="mq c-etc">Etc.</span><span class="mq c-fix">Fixed cost</span><span class="mq c-inc">Income</span><span class="mq c-sav">Saving</span>
+      <span class="mq c-food">Food</span><span class="mq c-shop">Shopping</span><span class="mq c-etc">Etc.</span><span class="mq c-fix">Fixed cost</span><span class="mq c-inc">Income</span><span class="mq c-sav">Saving</span>
+    </div></div>
+
+    <section class="ld-sec">
+      <h2 class="ld-h2">What it can do</h2>
+      <div class="ld-grid">
+        <article class="ft f-red">
+          <div class="ft-art art-taps" aria-hidden="true">
+            <span class="tp-chip">Food</span><span class="tp-amt">65</span><span class="tp-btn">Add</span><span class="tp-dot"></span>
+          </div>
+          <h3>Two taps to add</h3>
+          <p>Pick a category, type the amount. Names you use a lot come back as one-tap buttons. You can even type <code>45+30</code>.</p>
+        </article>
+
+        <article class="ft f-yellow">
+          <div class="ft-art art-ring" aria-hidden="true">
+            <svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" class="rg-bg" /><circle cx="50" cy="50" r="38" class="rg-fg" /></svg>
+            <b>฿420</b><small>left today</small>
+          </div>
+          <h3>Know what's left today</h3>
+          <p>Your money for the month is split over the days that are left. Spend less today and tomorrow gets more.</p>
+        </article>
+
+        <article class="ft f-blue">
+          <div class="ft-art art-chat" aria-hidden="true">
+            <span class="bb b1">rent <b>฿5,000</b></span>
+            <span class="bb b2 me">salary <b>฿22,715</b></span>
+            <span class="bb b3">water <b class="blank">fill in</b></span>
+            <span class="fab-mini"></span>
+          </div>
+          <h3>Bills feel like chatting</h3>
+          <p>Fixed costs and income live in a little chat bubble. Tap a number to change it, add or remove a line, flip to any month.</p>
+        </article>
+
+        <article class="ft f-yellow">
+          <div class="ft-art art-cal" aria-hidden="true">
+            <span class="cal"><span class="cal-h">1</span><span class="cal-l l1"></span><span class="cal-l l2"></span><span class="cal-l l3"></span></span>
+          </div>
+          <h3>Monthly template</h3>
+          <p>Rent, internet and salary fill themselves in on the 1st of every month. Water and electricity wait for you to fill in.</p>
+        </article>
+
+
+        <article class="ft f-blue">
+          <div class="ft-art art-sync" aria-hidden="true">
+            <span class="dev d1"></span><span class="sync"><i></i><i></i><i></i></span><span class="dev d2"></span>
+          </div>
+          <h3>Fast, small, synced</h3>
+          <p>One tiny record per month. Opens instantly from your home screen, works offline, and syncs your phone and computer with Google.</p>
+        </article>
+
+        <article class="ft f-yellow">
+          <div class="ft-art art-fix" aria-hidden="true">
+            <span class="fx-row"><s>฿65</s><b>฿56</b></span><span class="fx-pen"></span>
+          </div>
+          <h3>Fix anything</h3>
+          <p>Tap any entry to change it, swipe it away with an undo, or put a minus number in Etc. to correct the money left.</p>
+        </article>
+        <article class="ft f-red wide">
+          <div class="ft-art art-desk" aria-hidden="true">
+            <div class="dk-bars"><i style="--h:42%"></i><i style="--h:70%"></i><i style="--h:35%"></i><i style="--h:88%"></i><i style="--h:52%"></i><i style="--h:30%"></i><i style="--h:64%"></i><i style="--h:46%"></i><i style="--h:76%"></i><i style="--h:40%"></i><i style="--h:58%"></i><i style="--h:33%"></i></div>
+            <svg class="dk-bell" viewBox="0 0 200 80" preserveAspectRatio="none"><path d="M0 76 C40 76 60 70 80 40 S100 4 100 4 S120 10 120 40 S160 76 200 76" /><line x1="100" y1="0" x2="100" y2="80" /></svg>
+            <div class="dk-tiles"><span><small>Pace</small><b>92%</b></span><span><small>σ / day</small><b>฿138</b></span><span><small>P(end ≥ 0)</small><b>81%</b></span></div>
+          </div>
+          <h3>A serious money desk</h3>
+          <p>Burn rate, month-end forecast, standard deviation, outlier days, a 6-month calendar heatmap and the chance you finish the month above zero. All on one screen.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="ld-sec">
+      <h2 class="ld-h2">How it works</h2>
+      <ol class="ld-steps">
+        <li><span class="n n1">1</span><b>Write it down</b><p>Bought coffee? Food, 65, Add.</p></li>
+        <li><span class="n n2">2</span><b>Look at the yellow box</b><p>It shows what you can still spend today.</p></li>
+        <li><span class="n n3">3</span><b>Check the desk</b><p>See where the money really goes.</p></li>
+      </ol>
+    </section>
+
+    <section class="ld-end">
+      <h2>Ready? It takes a second.</h2>
+      <div class="ld-cta">
+        <button class="btn ld-btn-main" data-go="local" type="button">Try it now</button>
+        <button class="btn ld-btn-g" data-go="google" type="button">Sign in with Google</button>
+      </div>
+      <p class="ld-fine">Want your own copy? The <a href="https://github.com/0xtrvkc/jote-pap#make-your-own-jote-pap">step-by-step guide</a> is simple enough for a five-year-old.</p>
+    </section>
+    <footer class="ld-foot">Jote Pap · จดแป๊ป · plain HTML, no ads, no tracking</footer>
+  </div>
 
   <!-- ============ APP ============ -->
   <div id="app" class="app" hidden>

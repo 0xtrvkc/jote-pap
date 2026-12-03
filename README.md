@@ -1,39 +1,155 @@
 # Jote Pap · จดแป๊ป
 
-A fast money tracker you open from your iPhone home screen. Plain HTML/CSS/JS, no build step.
+A fast money tracker you open from your phone's home screen. Plain HTML, CSS and JavaScript: no build step, no ads, no tracking.
 
-- **Phone first**: what's left for today at the top, add an entry in two taps (category, then amount; recent names are one tap).
-- **Desktop**: entry panel on the left, a dark "desk" on the right: pace, burn rate, month-end projection, runway, daily spend with plan and 7-day average, category table against last month, weekday profile, stats, 6-month table and top items. On mobile it is the Insights tab.
-- **Monthly template**: fixed costs and salary are added on the 1st of each month. Water and electricity start blank; fill them in from the Month tab. Edit the template in Settings (tap the avatar).
+Live: <https://0xtrvkc.github.io/jote-pap/>
+
+## What it does
+
+- **Phone first.** The yellow box shows what you can still spend today. Add an entry in two taps: a category, then the amount. Names you use often come back as one-tap buttons, and amounts accept sums like `45+30`.
+- **Fixed & income chat.** The round yellow button holds rent, bills, salary and savings, shown as chat bubbles. Tap a number to change it, add or remove lines, and use the arrows to switch months. It always opens on the current month, and the red dot counts bills still waiting for an amount.
+- **Monthly template.** Fixed costs and salary are added on the 1st of each month. Water and electricity start blank so you can fill them in. Edit the template with the gear in the chat, or by tapping your avatar.
+- **Insights desk.** On a computer it sits beside the entry panel; on a phone it is the Insights tab. It covers:
+  - Pace, burn rate, month-end projection and runway.
+  - Daily spend against the plan, with a 7-day average. Tap a day to list what was bought.
+  - Categories against last month, a weekday profile, 6-month history and top items.
+  - A deep dive: chance of finishing the month above zero, expected month-end balance with a 90% range, mean and standard deviation per day, a histogram, outlier days, a 60-day band and a 6-month calendar heatmap.
+- **Fix mistakes.** Tap any entry to edit it, and × deletes it with an undo. A negative amount in Etc. (`-50`) puts money back to correct what's left.
+- **Landing page.** First-time visitors see an animated page explaining the app. Anyone who has already used the app on that device goes straight in. To preview the landing page yourself, open `?tour`, for example <https://0xtrvkc.github.io/jote-pap/?tour>.
 
 ## How the numbers work
 
-- **Pool** for the month = income − fixed costs − saving.
-- **Daily budget** = (pool − spending before today) ÷ days left including today.
+- **Spendable for the month** = income − fixed costs − saving.
+- **Daily budget** = (spendable − spending before today) ÷ days left, including today.
 - **Left today** = daily budget − spent today.
-- Spending means Food, Shopping and Etc. Amounts accept sums like `45+30`. Etc. also takes negative amounts (`-50`) to correct the money left after a wrong entry.
+- **Spending** means Food, Shopping and Etc.
 
 ## Storage
 
-Each month is one small record (a few KB, even with many entries a day), so a year is about 12 records.
-The app only loads the month you are looking at, the 5 before it (for the 6-month chart) and the current month.
-Older months stay stored but are never downloaded until you go back to them or export a CSV, so it stays just as fast after years of use.
-The app files are cached on the phone (`sw.js`), so it opens instantly and works offline. After an update, the new version shows on the next open.
+Each month is one small record (a few KB), so a year of use is about 12 records.
+The app loads only the month you are looking at, the 5 before it (for the 6-month chart) and the current month, so it stays just as fast after years of use.
+The app files are kept on the phone (`sw.js`), so it opens instantly and works offline. After an update, the new version shows the next time you open the app.
 
-## Run it
+---
 
-Open `index.html` through any static server (or GitHub Pages). Without Firebase it runs on this device only (localStorage).
+## Make your own Jote Pap
 
-## Turn on Google sign-in (sync across devices)
+A step-by-step guide. Do one step at a time. Each step says what you should see when it worked. If you get stuck, ask a grown-up to read it with you.
 
-1. Create a project at <https://console.firebase.google.com>.
-2. **Build > Authentication > Sign-in method**: enable **Google**.
-3. **Authentication > Settings > Authorized domains**: add `0xtrvkc.github.io` (or your domain).
-4. **Build > Firestore Database**: create a database, then paste `firestore.rules` into the **Rules** tab. To allow only your Google account, add the email check described in that file (in the console, so it stays out of this public repo).
-5. **Project settings > Your apps > Web**: register a web app and copy its config object into `config.js`.
+You need a computer, an internet connection and about 20 minutes.
 
-The Firebase web config is a public identifier, not a secret; access is controlled by the Firestore rules.
+### Part 1: Get your own copy (10 minutes)
 
-## Add to iPhone home screen
+**Step 1. Make a GitHub account.**
+Go to <https://github.com> and press **Sign up**. Pick a name, for example `lucky-cat`. Remember it, because your app's address will use it.
+**You should see:** You see your own GitHub page with your name at the top.
 
-Open the site in Safari → Share → **Add to Home Screen**.
+**Step 2. Copy this app.**
+Go to <https://github.com/0xtrvkc/jote-pap>. Press the **Fork** button near the top right. On the next page press the green **Create fork** button.
+**You should see:** The page now says `lucky-cat/jote-pap` (your name instead of `lucky-cat`). This copy is yours.
+
+**Step 3. Make the app use only your device (for now).**
+In your copy, click the file **config.js**, then the **pencil** button to edit it.
+Delete everything in the file and type this in:
+
+```js
+window.JOTE_CONFIG = { firebase: null };
+```
+
+Press the green **Commit changes** button, then press it again in the small window.
+**You should see:** config.js now has just that one line.
+
+**Step 4. Turn your copy into a website.**
+Click **Settings** at the top of your copy, then **Pages** on the left.
+Under **Branch**, choose **main**, leave the folder as **/ (root)**, and press **Save**.
+Wait 2 minutes, then refresh the page.
+**You should see:** It says "Your site is live at `https://lucky-cat.github.io/jote-pap/`".
+
+**Step 5. Open your app.**
+Open that address. Press **Try it now**.
+**You should see:** You see the yellow box. Add "candy, 10" and watch the number go down.
+
+You're done with Part 1: your app works. Your money notes stay on that phone or computer. Part 2 makes them follow you to every device.
+
+### Part 2: Sign in with Google, so your notes are on every device (10 minutes)
+
+**Step 6. Make a Firebase project.** Firebase is Google's place for storing your notes safely.
+Go to <https://console.firebase.google.com> and sign in with Google. Press **Create a project**, name it `jote-pap`, and press **Continue** until it's finished. You can turn Google Analytics off.
+**You should see:** You see your project's home page.
+
+**Step 7. Turn on Google sign-in.**
+On the left, open **Build → Authentication**, press **Get started**, choose **Google**, switch it **on**, pick your email, and press **Save**.
+**You should see:** Google shows as "Enabled".
+
+**Step 8. Let your website use it.**
+Still in Authentication, open the **Settings** tab, then **Authorized domains**. Press **Add domain** and type `lucky-cat.github.io` (your name), then **Add**.
+**You should see:** Your domain is in the list.
+
+**Step 9. Make the notes box.**
+On the left, open **Build → Firestore Database** and press **Create database**. Pick a location near you, choose **production mode**, and press **Create**.
+Open the **Rules** tab, delete everything, and paste this, putting your own Gmail address in place of `YOUR_EMAIL@gmail.com`:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId}/{document=**} {
+      allow read, write: if request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.email == "YOUR_EMAIL@gmail.com";
+    }
+  }
+}
+```
+
+Press **Publish**.
+**You should see:** It says the rules were published. Now only you can read or write your notes.
+Type your email only here in Firebase, never in your GitHub files, because GitHub files are public.
+
+**Step 10. Get your app's keys.**
+Press the **gear** next to "Project Overview", then **Project settings**. Scroll to **Your apps** and press the **`</>`** (web) button. Name it `jote-pap` and press **Register app**.
+You will see a block that starts with `const firebaseConfig = {`. Keep this page open.
+**You should see:** You can see `apiKey`, `authDomain`, `projectId` and a few more lines.
+These keys are fine to put in public. They only say which project to use; the rules from Step 9 are what keep your notes safe.
+
+**Step 11. Put the keys in your app.**
+Back on GitHub, edit **config.js** again (pencil button) and make it look like this, copying each value from the Firebase page:
+
+```js
+window.JOTE_CONFIG = {
+  firebase: {
+    apiKey: "paste here",
+    authDomain: "paste here",
+    projectId: "paste here",
+    storageBucket: "paste here",
+    messagingSenderId: "paste here",
+    appId: "paste here",
+  },
+};
+```
+
+Press **Commit changes** twice.
+**Then:** wait 2 minutes, open your app, and press **Sign in with Google**. Pick your account, and you're in.
+
+If anything goes wrong, the app writes a red message under the button telling you which step to check.
+
+### Part 3: Put it on your phone like a real app
+
+- **iPhone:** open your address in **Safari** → press **Share** (the square with the arrow) → **Add to Home Screen**.
+- **Android:** open it in **Chrome** → press **⋮** → **Add to Home screen**.
+
+**You should see:** A Jote Pap icon sits on your home screen. Tap it, and it opens instantly, even without internet.
+
+### Want to change something?
+
+Every file is plain text you can edit right on GitHub with the pencil button:
+
+| File | What it is |
+|---|---|
+| `index.html` | what's on the screen |
+| `styles.css` | the colors and shapes |
+| `app.js` | how it works and does the math |
+| `landing.css`, `landing.js` | the welcome page for new visitors (its text is in `index.html`, under LANDING) |
+| `config.js` | your Firebase keys |
+
+After you change a file, wait 2 minutes, then open the app twice (the first time it downloads the new version).
