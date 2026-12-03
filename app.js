@@ -271,9 +271,9 @@ class CloudStore extends MonthStore {
 }
 
 // One-time move from the old Firestore database. Adds what is missing, never deletes, and is safe to run again.
-async function moveFromFirestore(store, app, cfgVer) {
+async function moveFromFirestore(store, app, cfgVer, force) {
   const meta = S.meta;
-  if (meta.movedFromFirestore) return;
+  if (meta.movedFromFirestore && !force) return;
   try {
     const fs = await import(`https://www.gstatic.com/firebasejs/${cfgVer}/firebase-firestore.js`);
     const fdb = fs.getFirestore(app);
@@ -296,10 +296,13 @@ async function moveFromFirestore(store, app, cfgVer) {
     if (om.startMonth && (!meta.startMonth || om.startMonth < meta.startMonth)) metaPatch.startMonth = om.startMonth;
     await store.setMeta(metaPatch);
     Object.assign(S.meta, metaPatch);
-    if (n) toast(`Moved ${n} entr${n === 1 ? "y" : "ies"} to the new faster database`, null, null, 5000);
+    toast(n ? `Moved ${n} entr${n === 1 ? "y" : "ies"} to the new faster database` : `Old database checked: ${monthsSnap.size} month${monthsSnap.size === 1 ? "" : "s"}, nothing new to move`, null, null, 8000);
     render();
+    return n;
   } catch (err) {
     console.warn("move from Firestore not finished, will retry next time", err);
+    toast("Couldn't read the old database: " + (err.code || err.message) + ". It will try again next time.", null, null, 12000);
+    if (force) throw err;
   }
 }
 
@@ -1441,14 +1444,22 @@ async function checkData() {
   }
   out.textContent = "Asking the server...";
   const u = S.store.user;
+  let oldTxt = "";
+  try {
+    const fs = await import(`https://www.gstatic.com/firebasejs/${FB_VER}/firebase-firestore.js`);
+    const snap = await fs.getDocsFromServer(fs.collection(fs.getFirestore(S.store.app), "users", u.uid, "months"));
+    const rows = snap.docs.map((d) => [d.id, Object.keys(d.data()?.e || {}).length]).sort();
+    oldTxt = ` Old database: ${rows.length} month${rows.length === 1 ? "" : "s"}, ${rows.reduce((a, [, k]) => a + k, 0)} entries${rows.length ? ": " + rows.map(([m, k]) => `${monthName(m)} ${k}`).join(", ") : ""}.`;
+    $("#btnMoveAgain").hidden = !rows.length;
+  } catch (err) { oldTxt = ` Old database: could not read (${err.code || err.message}).`; }
   try {
     const rep = await S.store.serverReport();
     const n = rep.reduce((a, [, k]) => a + k, 0);
-    out.textContent = `Signed in as ${u.email}. Server has ${rep.length} month${rep.length === 1 ? "" : "s"}, ${n} entries`
-      + (rep.length ? `: ${rep.map(([m, k]) => `${monthName(m)} ${k}`).join(", ")}.` : ".")
+    out.textContent = `Signed in as ${u.email}. New database: ${rep.length} month${rep.length === 1 ? "" : "s"}, ${n} entries`
+      + (rep.length ? `: ${rep.map(([m, k]) => `${monthName(m)} ${k}`).join(", ")}.` : ".") + oldTxt
       + ` Account ID ends ${u.uid.slice(-6)}.`;
   } catch (err) {
-    out.textContent = `Signed in as ${u.email}. Could not ask the server: ${err.code || err.message}. Account ID ends ${u.uid.slice(-6)}.`;
+    out.textContent = `Signed in as ${u.email}. New database: could not read (${err.code || err.message}).${oldTxt} Account ID ends ${u.uid.slice(-6)}.`;
   }
 }
 
@@ -1703,6 +1714,10 @@ function wireUI() {
   $("#btnExport").addEventListener("click", exportCSV);
   $("#btnDeviceCopy").addEventListener("click", copyDeviceData);
   $("#btnCheck").addEventListener("click", checkData);
+  $("#btnMoveAgain").addEventListener("click", async () => {
+    $("#btnMoveAgain").disabled = true;
+    try { await moveFromFirestore(S.store, S.store.app, FB_VER, true); await checkData(); } catch {} finally { $("#btnMoveAgain").disabled = false; }
+  });
   $("#btnSignOut").addEventListener("click", async () => {
     localStorage.removeItem("jotepap.mode");
     S.store?.forget?.(); localStorage.removeItem("jp:last");   // no saved copy left behind after signing out
