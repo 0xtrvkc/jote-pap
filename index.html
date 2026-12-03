@@ -245,6 +245,12 @@
         <button class="icon-btn" id="chatTpl" type="button" aria-label="Monthly template"><svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 100 8 4 4 0 000-8z" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></svg></button>
         <button class="icon-btn" id="chatClose" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       </header>
+      <div class="chat-mo">
+        <button class="icon-btn" id="chatPrev" type="button" aria-label="Previous month"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg></button>
+        <span class="chat-mo-l" id="chatMonth" aria-live="polite">—</span>
+        <button class="chat-now" id="chatNow" type="button" hidden>Back to this month</button>
+        <button class="icon-btn" id="chatNext" type="button" aria-label="Next month"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg></button>
+      </div>
       <div class="chat-sum" id="chatSum"></div>
       <ul class="chat-body" id="chatList"></ul>
       <form class="chat-in" id="chatForm" autocomplete="off">

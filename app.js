@@ -208,7 +208,8 @@ const S = {
   cat: "food",
   editing: null,
   day: null,
-  chatCat: "fixed",        // day shown in the Insights day list; null = today
+  chatCat: "fixed",
+  chatMonth: null,         // month open in the Fixed & income chat; set to this month each time it opens
   tab: "today",
   user: null,
 };
@@ -320,9 +321,9 @@ function setAvatar() {
 /* =========================================================
    Monthly template seeding
    ========================================================= */
-async function ensureSeeded(m, force = false) {
+async function ensureSeeded(m, force = false, ahead = 0) {
   const now = monthOf(todayKey());
-  if (!force && (m > now || m < (S.meta.startMonth || now))) return 0;
+  if (!force && (m > addMonths(now, ahead) || m < (S.meta.startMonth || now))) return 0;
   const items = (S.meta.template || []).map((t, i) => {
     const id = `tpl-${m}-${i}-${t.name.toLowerCase().replace(/[^a-z0-9ก-๙]+/g, "")}`;
     return [id, { id, cat: t.cat, name: t.name, amount: t.amount ?? null, date: `${m}-01`, tplKey: `${t.cat}:${t.name.toLowerCase()}`, ts: Date.now() + i }];
@@ -334,6 +335,7 @@ async function ensureSeeded(m, force = false) {
 function neededMonths() {
   const ms = new Set([monthOf(todayKey())]);
   for (let i = 0; i < 6; i++) ms.add(addMonths(S.view, -i));
+  if (S.chatMonth) ms.add(S.chatMonth);
   return [...ms];
 }
 
@@ -444,16 +446,24 @@ function renderToday() {
 
 /* ---------- Fixed & income chat ---------- */
 const FIXEDISH = ["income", "fixed", "saving"];
+const fixedOf = (m) => inMonth(m).filter((e) => !SPEND.has(e.cat))
+  .sort((a, b) => FIXEDISH.indexOf(a.cat) - FIXEDISH.indexOf(b.cat) || (a.ts || 0) - (b.ts || 0));
 function renderChat() {
-  const m = S.view;
-  const list = inMonth(m).filter((e) => !SPEND.has(e.cat))
-    .sort((a, b) => FIXEDISH.indexOf(a.cat) - FIXEDISH.indexOf(b.cat) || (a.ts || 0) - (b.ts || 0));
-  const blanks = list.filter((e) => e.amount == null).length;
+  const now = monthOf(todayKey());
+  // the badge always counts this month's blanks, whatever month the chat shows
+  const due = fixedOf(now).filter((e) => e.amount == null).length;
   const badge = $("#fabBadge");
-  badge.hidden = !blanks; badge.textContent = blanks;
+  badge.hidden = !due; badge.textContent = due;
   if ($("#chat").hidden) return;
+  const m = S.chatMonth || now;
+  const list = fixedOf(m);
+  const blanks = list.filter((e) => e.amount == null).length;
+  $("#chatMonth").textContent = monthName(m);
+  $("#chatNow").hidden = m === now;
+  $(".chat-mo").classList.toggle("past", m < now);
+  $(".chat-mo").classList.toggle("future", m > now);
   const st = monthStats(m);
-  $("#chatSub").textContent = `${monthName(m)} · ${list.length} items${blanks ? ` · ${blanks} to fill` : ""}`;
+  $("#chatSub").textContent = `${list.length} items${blanks ? ` · ${blanks} to fill` : ""}`;
   $("#chatSum").innerHTML = `<span>In <b>${fmt(st.income, { dec: 0 })}</b></span><span>Fixed <b>${fmt(st.fixed, { dec: 0 })}</b></span><span>Saved <b>${fmt(st.saving, { dec: 0 })}</b></span><span class="pool">Spendable <b>${fmt(st.pool, { dec: 0 })}</b></span>`;
   // keep focus and typing if the user is mid-edit when a sync arrives
   const act = document.activeElement, keep = act && act.closest?.("#chatList") ? [act.dataset.id, act.dataset.f, act.value] : null;
@@ -508,7 +518,16 @@ function openChat(open = $("#chat").hidden) {
   $("#chat").hidden = !open;
   $("#fab").classList.toggle("on", open);
   $("#fab").setAttribute("aria-expanded", open);
-  if (open) { renderChat(); const b = $("#chatList"); b.scrollTop = 0; }
+  if (open) { S.chatMonth = monthOf(todayKey()); renderChat(); const b = $("#chatList"); b.scrollTop = 0; }
+}
+// look at or edit another month's fixed costs and income (up to a year ahead gets the template)
+async function chatGo(m) {
+  S.chatMonth = m;
+  renderChat();
+  await S.store.watch([m]);
+  await ensureSeeded(m, false, 12);
+  renderChat();
+  $("#chatList").scrollTop = 0;
 }
 async function chatSave(inp) {
   const e = S.entries.find((x) => x.id === inp.dataset.id);
@@ -531,9 +550,9 @@ async function chatAdd(ev) {
   const v = raw === "" ? null : parseAmount(raw);
   if (!name) { shake($("#chatName")); $("#chatName").focus(); return; }
   if (v !== null && !Number.isFinite(v)) { shake($("#chatAmt")); return; }
-  const cat = S.chatCat, t = todayKey();
+  const cat = S.chatCat, t = todayKey(), m = S.chatMonth || monthOf(t);
   const id = uid();
-  await S.store.put(id, { cat, name, amount: v === null ? null : Math.abs(v), date: monthOf(t) === S.view ? t : `${S.view}-01`, ts: Date.now() });
+  await S.store.put(id, { cat, name, amount: v === null ? null : Math.abs(v), date: monthOf(t) === m ? t : `${m}-01`, ts: Date.now() });
   $("#chatName").value = ""; $("#chatAmt").value = "";
   $("#chatName").focus();
   const li = $(`#chatList [data-id="${id}"]`)?.closest("li");
@@ -1227,6 +1246,9 @@ function wireUI() {
   $("#chatClose").addEventListener("click", () => openChat(false));
   $("#chatTpl").addEventListener("click", () => { openChat(false); openSheet(); });
   $("#chatForm").addEventListener("submit", chatAdd);
+  $("#chatPrev").addEventListener("click", () => chatGo(addMonths(S.chatMonth || monthOf(todayKey()), -1)));
+  $("#chatNext").addEventListener("click", () => chatGo(addMonths(S.chatMonth || monthOf(todayKey()), 1)));
+  $("#chatNow").addEventListener("click", () => chatGo(monthOf(todayKey())));
   $("#chatName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#chatAmt").focus(); } });
   $("#chatCats").addEventListener("click", (e) => {
     const b = e.target.closest("[data-ccat]"); if (!b) return;
@@ -1249,6 +1271,7 @@ function wireUI() {
     const t = todayKey();
     if (t !== lastDay) {
       if (monthOf(t) !== monthOf(lastDay) && S.view === monthOf(lastDay)) S.view = monthOf(t);  // month ended: follow it
+      if (S.chatMonth === monthOf(lastDay)) S.chatMonth = monthOf(t);
       lastDay = t; S.day = null;
       if (!$("#fAmt").value) $("#fDate").value = t;
     }

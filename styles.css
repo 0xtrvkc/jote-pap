@@ -456,6 +456,13 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .chat-t small { color: var(--ink-3); font-size: .74rem; }
 .chat-h .icon-btn { width: 34px; height: 34px; }
 
+.chat-mo { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--blue); border-bottom: var(--bw) solid var(--line); }
+.chat-mo .icon-btn { width: 30px; height: 30px; border-radius: 10px; flex: none; }
+.chat-mo-l { flex: 1; text-align: center; color: #fff; font-family: var(--f-head); font-weight: 700; font-size: .95rem; }
+.chat-mo.past .chat-mo-l::after, .chat-mo.future .chat-mo-l::after { margin-left: 6px; font-size: .68rem; font-weight: 600; padding: 1px 6px; border-radius: 8px; vertical-align: 2px; }
+.chat-mo.past .chat-mo-l::after { content: "past"; background: #fff; color: var(--ink); }
+.chat-mo.future .chat-mo-l::after { content: "upcoming"; background: var(--yellow); color: var(--ink); }
+.chat-now { border: 2px solid var(--line); background: var(--yellow); color: var(--ink); border-radius: 10px; padding: 3px 8px; font-family: var(--f-head); font-weight: 600; font-size: .72rem; flex: none; }
 .chat-sum { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 14px; font-size: .74rem; color: var(--ink-2); background: #fff3cf; border-bottom: 2px dashed #e6d79e; }
 .chat-sum b { font-family: var(--f-head); color: var(--ink); font-variant-numeric: tabular-nums; }
 .chat-sum .pool { margin-left: auto; }
