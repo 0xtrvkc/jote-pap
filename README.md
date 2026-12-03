@@ -11,7 +11,7 @@ A fast money tracker you open from your iPhone home screen. Plain HTML/CSS/JS, n
 - **Pool** for the month = income − fixed costs − saving.
 - **Daily budget** = (pool − spending before today) ÷ days left including today.
 - **Left today** = daily budget − spent today.
-- Spending means Food, Shopping and Etc. Amounts accept sums like `45+30`.
+- Spending means Food, Shopping and Etc. Amounts accept sums like `45+30`. Etc. also takes negative amounts (`-50`) to correct the money left after a wrong entry.
 
 ## Storage
 

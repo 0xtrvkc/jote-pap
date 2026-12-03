@@ -14,6 +14,7 @@ const CATS = [
 ];
 const CAT = Object.fromEntries(CATS.map((c) => [c.id, c]));
 const SPEND = new Set(["food", "shopping", "other"]);
+const SIGNED = new Set(["other"]); // Etc. may be negative: a correction that puts money back
 
 const DEFAULT_TEMPLATE = [
   { cat: "fixed", name: "rent", amount: 5000 },
@@ -419,7 +420,7 @@ function itemHTML(e, { showDate = false, fill = false } = {}) {
   const sub = [c.label, showDate ? fmtDate(e.date) : ""].filter(Boolean).join(" · ");
   const am = blank && fill
     ? `<input class="fill-inp" data-fill="${e.id}" inputmode="decimal" placeholder="fill in" aria-label="${esc(e.name)} amount" />`
-    : `<span class="am ${e.cat === "income" ? "inc" : ""}">${blank ? "—" : sign + fmt(e.amount)}</span>`;
+    : `<span class="am ${e.cat === "income" || e.amount < 0 ? "inc" : ""}">${blank ? "—" : sign + fmt(e.amount)}</span>`;
   return `<li class="item ${S.editing === e.id ? "editing" : ""}" data-edit="${e.id}">
     <span class="dot" style="background:${c.chip}"></span>
     <span class="nm"><b>${esc(e.name || c.label)}</b><small>${sub}</small></span>
@@ -598,14 +599,14 @@ function drawCats(st) {
   $("#chCats").innerHTML = rows.map((r) => `
     <div class="catbar">
       <span class="lbl"><i style="background:${r.c.color}"></i>${r.c.label}</span>
-      <span class="trk"><span class="fil" style="width:${(r.v / max) * 100}%;background:${r.c.color}"></span></span>
+      <span class="trk"><span class="fil" style="width:${Math.max(0, r.v / max) * 100}%;background:${r.c.color}"></span></span>
       <span class="val">${fmt(r.v, { dec: 0 })}<small>${total ? Math.round((r.v / total) * 100) : 0}%</small></span>
     </div>`).join("") + (st.income ? `<p class="muted small">Income this month ${fmt(st.income, { dec: 0 })}</p>` : "");
 }
 
 function drawTop(list) {
   const g = new Map();
-  list.filter((e) => SPEND.has(e.cat)).forEach((e) => {
+  list.filter((e) => SPEND.has(e.cat) && amt(e) > 0).forEach((e) => {
     const k = (e.name || CAT[e.cat].label).trim().toLowerCase();
     const t = g.get(k) || { name: (e.name || CAT[e.cat].label).trim(), v: 0, n: 0 };
     t.v += amt(e); t.n++; g.set(k, t);
@@ -645,6 +646,7 @@ function drawMonths(m) {
    ========================================================= */
 function selectCat(id) {
   S.cat = id;
+  $("#fAmt").placeholder = SIGNED.has(id) ? "0 or -50" : "0";
   renderCats();
   renderSuggestions();
 }
@@ -655,7 +657,7 @@ async function submitForm(ev) {
   const amount = parseAmount($("#fAmt").value);
   const date = $("#fDate").value || todayKey();
   if (!Number.isFinite(amount) || amount === 0) { $("#fAmt").focus(); shake($("#fAmt")); return; }
-  const entry = { cat: S.cat, name: name || CAT[S.cat].label, amount: Math.abs(amount), date };
+  const entry = { cat: S.cat, name: name || CAT[S.cat].label, amount: SIGNED.has(S.cat) ? amount : Math.abs(amount), date };
 
   if (S.editing) {
     await S.store.update(S.editing, entry);
@@ -706,7 +708,8 @@ async function del(id) {
 async function fill(id, val) {
   const v = parseAmount(val);
   if (!Number.isFinite(v)) return;
-  await S.store.update(id, { amount: Math.abs(v) });
+  const e = S.entries.find((x) => x.id === id);
+  await S.store.update(id, { amount: e && SIGNED.has(e.cat) ? v : Math.abs(v) });
   toast("Saved");
 }
 
