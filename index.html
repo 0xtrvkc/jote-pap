@@ -132,7 +132,7 @@
           <div class="kpis" id="kpis"></div>
 
           <div class="card chart-card">
-            <div class="pane-h"><h2>Daily spending</h2><span class="muted legend-line"><i class="ln"></i>daily budget</span></div>
+            <div class="pane-h"><h2>Daily spending</h2><span class="muted legend-line">tap a day ·&nbsp;<i class="ln"></i>daily budget</span></div>
             <div class="chart" id="chDaily"></div>
           </div>
 
@@ -142,8 +142,9 @@
               <div id="chCats"></div>
             </div>
             <div class="card chart-card">
-              <div class="pane-h"><h2>Spent vs plan</h2><span class="muted legend-line"><i class="ln dash"></i>plan</span></div>
-              <div class="chart" id="chCum"></div>
+              <div class="pane-h"><h2 id="dayTitle">Today</h2><span class="muted" id="dayTotal"></span></div>
+              <ul class="list" id="listDay"></ul>
+              <button type="button" class="btn btn-ghost sm" id="btnDayToday" hidden>Back to today</button>
             </div>
           </div>
 

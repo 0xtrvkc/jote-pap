@@ -207,6 +207,7 @@ const S = {
   view: monthOf(todayKey()),
   cat: "food",
   editing: null,
+  day: null,        // day shown in the Insights day list; null = today
   tab: "today",
   user: null,
 };
@@ -439,6 +440,17 @@ function renderToday() {
   $("#listToday").innerHTML = list.length ? list.map((e) => itemHTML(e)).join("") : `<li class="empty">Nothing yet today.</li>`;
 }
 
+// Insights: what was spent on one day. Follows today unless a day is tapped in the chart.
+function renderDay() {
+  const t = todayKey(), d = S.day || t;
+  const list = S.entries.filter((e) => e.date === d && SPEND.has(e.cat)).sort(byNewest);
+  $("#dayTitle").textContent = d === t ? `Today · ${fmtDate(d)}` : fmtDate(d);
+  $("#dayTotal").textContent = list.length ? `${list.length} item${list.length > 1 ? "s" : ""} · ${fmt(sumBy(list, () => true))}` : "";
+  $("#btnDayToday").hidden = d === t;
+  $("#listDay").innerHTML = list.length ? list.map((e) => itemHTML(e)).join("")
+    : `<li class="empty">${d === t ? "Nothing spent yet today." : "Nothing spent this day."}</li>`;
+}
+
 function renderMonth() {
   const m = S.view;
   const list = inMonth(m);
@@ -478,11 +490,8 @@ function renderInsights() {
   const daily = Array.from({ length: dim }, () => 0);
   st.list.forEach((e) => { if (SPEND.has(e.cat)) daily[Number(e.date.slice(8)) - 1] += amt(e); });
   const plan = st.pool > 0 ? st.pool / dim : 0;
-  const isNow = m === monthOf(todayKey());
-  const lastDay = isNow ? Number(todayKey().slice(8)) : m < monthOf(todayKey()) ? dim : 0;
-
   drawDaily($("#chDaily"), daily, plan, m);
-  drawCum($("#chCum"), daily, st.pool, lastDay, m);
+  renderDay();
   drawCats(st);
   drawTop(st.list);
   drawMonths(m);
@@ -547,50 +556,19 @@ function drawDaily(el, daily, plan, m) {
     }
     const day = i + 1;
     if (day === 1 || day % 5 === 0) s += `<text class="ax" x="${pad.l + i * bw + bw / 2}" y="${h - 6}" text-anchor="middle">${day}</text>`;
-    s += `<rect class="hit" data-i="${i}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
+    s += `<rect class="hit" data-i="${i}" data-day="${m}-${pad2(day)}" x="${pad.l + i * bw}" y="${pad.t}" width="${bw}" height="${ih}"/>`;
     items.push({ html: `${fmtDate(`${m}-${pad2(day)}`)}<br><b>${fmt(v)}</b>${plan ? (over ? " · over" : " · within") + " budget" : ""}`, y: y(Math.max(v, 0)) });
   });
   if (plan > 0) s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${y(plan)}" y2="${y(plan)}" stroke="#15172e" stroke-width="2"/>`;
   s += `<line x1="${pad.l}" x2="${w - pad.r}" y1="${pad.t + ih}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="1.5"/>`;
   el.innerHTML = svgEl(w, h, s);
   attachTip(el, items);
+  el.querySelectorAll("[data-day]").forEach((r) => r.addEventListener("click", () => {
+    S.day = r.dataset.day === todayKey() ? null : r.dataset.day;
+    renderDay();
+  }));
 }
 const pad2 = pad;
-
-function drawCum(el, daily, pool, lastDay, m) {
-  const w = Math.max(260, el.clientWidth || 400), h = 190;
-  const pad = { t: 12, r: 10, b: 22, l: 46 };
-  const dim = daily.length;
-  const cum = []; daily.reduce((a, v, i) => (cum[i] = a + v), 0);
-  const max = niceMax(Math.max(pool, cum[dim - 1] || 0));
-  const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
-  const x = (i) => pad.l + (i / (dim - 1)) * iw;
-  const y = (v) => pad.t + ih - (v / max) * ih;
-  let s = yGrid(w, h, pad, max);
-  if (pool > 0) s += `<line x1="${x(0)}" y1="${y(pool / dim)}" x2="${x(dim - 1)}" y2="${y(pool)}" stroke="#15172e" stroke-width="2" stroke-dasharray="5 4"/>`;
-  if (lastDay > 0) {
-    const pts = cum.slice(0, lastDay).map((v, i) => `${x(i)},${y(v)}`).join(" ");
-    s += `<polyline points="${pts}" fill="none" stroke="#e5242b" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
-    const lx = x(lastDay - 1), ly = y(cum[lastDay - 1]);
-    s += `<circle cx="${lx}" cy="${ly}" r="5" fill="#e5242b" stroke="#fff" stroke-width="2"/>`;
-  }
-  s += `<line class="xh" x1="0" x2="0" y1="${pad.t}" y2="${pad.t + ih}" stroke="#15172e" stroke-width="1" opacity="0"/>`;
-  [1, 10, 20, dim].forEach((d) => (s += `<text class="ax" x="${x(d - 1)}" y="${h - 6}" text-anchor="middle">${d}</text>`));
-  const items = [];
-  const step = iw / (dim - 1);
-  for (let i = 0; i < dim; i++) {
-    s += `<rect class="hit" data-i="${i}" x="${x(i) - step / 2}" y="${pad.t}" width="${step}" height="${ih}"/>`;
-    const planV = (pool / dim) * (i + 1);
-    items.push({
-      html: `${fmtDate(`${m}-${pad2(i + 1)}`)}<br>spent <b>${i < lastDay ? fmt(cum[i], { dec: 0 }) : "—"}</b> · plan ${fmt(planV, { dec: 0 })}`,
-      y: y(i < lastDay ? cum[i] : planV),
-      onShow: () => { const l = el.querySelector(".xh"); l.setAttribute("x1", x(i)); l.setAttribute("x2", x(i)); l.setAttribute("opacity", ".35"); },
-    });
-  }
-  items.onHide = () => el.querySelector(".xh")?.setAttribute("opacity", "0");
-  el.innerHTML = svgEl(w, h, s);
-  attachTip(el, items);
-}
 
 function drawCats(st) {
   const rows = ["food", "shopping", "other", "fixed", "saving"].map((id) => ({ c: CAT[id], v: sumBy(st.list, (e) => e.cat === id) }));
@@ -819,13 +797,25 @@ function wireUI() {
   });
 
   let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(renderInsights, 120); });
+  $("#btnDayToday").addEventListener("click", () => { S.day = null; renderDay(); });
+
   // roll over at midnight / when returning to the app
+  let lastDay = todayKey();
+  const rollover = async () => {
+    const t = todayKey();
+    if (t !== lastDay) {
+      lastDay = t; S.day = null;
+      if (!$("#fAmt").value) $("#fDate").value = t;
+    }
+    await S.store.watch(neededMonths());
+    await ensureSeeded(monthOf(t));
+    render();
+  };
+  const tick = () => { const n = new Date(); setTimeout(async () => { await rollover(); tick(); }, new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 2) - n); };
+  tick();
   document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState !== "visible") return;
-    await S.store.watch(neededMonths());
-    await ensureSeeded(monthOf(todayKey()));
-    if (!$("#fAmt").value) $("#fDate").value = todayKey();
-    render();
+    await rollover();
   });
 }
 
