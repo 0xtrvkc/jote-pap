@@ -73,46 +73,127 @@ function parseAmount(str) {
 }
 
 /* =========================================================
-   Stores — same interface for local and Firebase
+   Stores: one small record per month, only recent months loaded
+   ---------------------------------------------------------
+   month record = { s: 1 once the template was added, e: { id: entry } }
+   entry        = { c: cat, n: name, a: amount, d: day, t: time, k?: template key }
    ========================================================= */
-class LocalStore {
-  constructor() {
-    this.key = "jotepap.v1";
-    const raw = JSON.parse(localStorage.getItem(this.key) || "null");
-    this.data = raw || { entries: {}, meta: {} };
-    this.listeners = [];
+const pack = (e) => {
+  const o = { c: e.cat, n: e.name, a: e.amount ?? null, d: Number(e.date.slice(8)), t: e.ts || Date.now() };
+  if (e.tplKey) o.k = e.tplKey;
+  return o;
+};
+const unpack = (m, id, o) => ({
+  id, cat: o.c, name: o.n, amount: o.a, date: `${m}-${pad(o.d)}`, ts: o.t, ...(o.k ? { tpl: true, tplKey: o.k } : {}),
+});
+const unpackMonth = (m, doc) => Object.entries(doc?.e || {}).map(([id, o]) => unpack(m, id, o));
+
+class MonthStore {
+  constructor() { this.months = new Map(); this.loading = new Map(); this.where = new Map(); this.fn = null; }
+  onChange(fn) { this.fn = fn; }
+  emit() { if (this.fn) this.fn([...this.months].flatMap(([m, doc]) => unpackMonth(m, doc))); }
+  got(m, doc) {
+    const old = this.months.get(m);
+    if (old) for (const id in old.e) if (this.where.get(id) === m) this.where.delete(id);
+    doc = { s: doc?.s || 0, e: { ...(doc?.e || {}) } };
+    this.months.set(m, doc);
+    for (const id in doc.e) this.where.set(id, m);
+    this.loading.get(m)?.done?.();
+    this.emit();
   }
-  label() { return "Saved on this device only"; }
-  save() { localStorage.setItem(this.key, JSON.stringify(this.data)); this.emit(); }
-  emit() { const list = Object.values(this.data.entries); this.listeners.forEach((f) => f(list)); }
-  subscribe(fn) { this.listeners.push(fn); fn(Object.values(this.data.entries)); }
-  async loadMeta() { return this.data.meta || {}; }
-  async setMeta(patch) { this.data.meta = { ...this.data.meta, ...patch }; localStorage.setItem(this.key, JSON.stringify(this.data)); }
-  async put(id, e) { this.data.entries[id] = { ...e, id }; this.save(); }
-  async putMany(list) { list.forEach(([id, e]) => (this.data.entries[id] = { ...e, id })); this.save(); }
-  async update(id, patch) { if (this.data.entries[id]) { Object.assign(this.data.entries[id], patch); this.save(); } }
-  async remove(id) { delete this.data.entries[id]; this.save(); }
+  watch(ms) {
+    return Promise.all(ms.map((m) => {
+      if (!this.loading.has(m)) {
+        const w = {}; w.p = new Promise((r) => (w.done = r));
+        this.loading.set(m, w); this.open(m);
+      }
+      return this.loading.get(m).p;
+    }));
+  }
+  get(id) { const m = this.where.get(id); return m && unpack(m, id, this.months.get(m).e[id]); }
+  async put(id, e) {
+    const m = monthOf(e.date), prev = this.where.get(id);
+    await this.watch([m]);
+    if (prev && prev !== m) await this.write(prev, { [id]: null });
+    await this.write(m, { [id]: pack(e) });
+  }
+  async update(id, patch) { const cur = this.get(id); if (cur) await this.put(id, { ...cur, ...patch }); }
+  async remove(id) { const m = this.where.get(id); if (m) await this.write(m, { [id]: null }); }
+  // add template items the month does not have yet; returns how many were added
+  async seed(m, items, force) {
+    await this.watch([m]);
+    const doc = await this.fresh(m);
+    if (doc.s && !force) return 0;
+    const have = new Set(Object.values(doc.e).map((o) => o.k).filter(Boolean));
+    const add = {};
+    items.filter(([, e]) => !have.has(e.tplKey) && !doc.e[e.id]).forEach(([id, e]) => (add[id] = pack(e)));
+    await this.write(m, add, 1);
+    return Object.keys(add).length;
+  }
 }
 
-class FirebaseStore {
-  constructor(fb, db, user) { this.fb = fb; this.db = db; this.user = user; }
+class LocalStore extends MonthStore {
+  constructor() {
+    super();
+    const old = localStorage.getItem("jotepap.v1");   // earlier single-blob format
+    if (old) {
+      const { entries = {}, meta = {} } = JSON.parse(old);
+      const docs = {};
+      Object.values(entries).forEach((e) => {
+        if (!e.date) return;
+        const m = monthOf(e.date);
+        (docs[m] ||= { s: meta.seeded?.[m] ? 1 : 0, e: {} }).e[e.id] = pack(e);
+      });
+      Object.entries(docs).forEach(([m, d]) => localStorage.setItem("jp:" + m, JSON.stringify(d)));
+      localStorage.setItem("jp:meta", JSON.stringify({ template: meta.template, startMonth: meta.startMonth }));
+      localStorage.removeItem("jotepap.v1");
+    }
+  }
+  label() { return "Saved on this device only"; }
+  read(m) { return JSON.parse(localStorage.getItem("jp:" + m) || "null"); }
+  open(m) { this.got(m, this.read(m)); }
+  async fresh(m) { return this.months.get(m); }
+  async write(m, changes, seeded) {
+    const doc = this.months.get(m) || { s: 0, e: {} };
+    for (const [id, v] of Object.entries(changes)) if (v) doc.e[id] = v; else delete doc.e[id];
+    if (seeded) doc.s = 1;
+    if (Object.keys(doc.e).length || doc.s) localStorage.setItem("jp:" + m, JSON.stringify(doc));
+    else localStorage.removeItem("jp:" + m);
+    this.got(m, doc);
+  }
+  async loadMeta() { return JSON.parse(localStorage.getItem("jp:meta") || "{}"); }
+  async setMeta(patch) { localStorage.setItem("jp:meta", JSON.stringify({ ...(await this.loadMeta()), ...patch })); }
+  async all() {
+    return Object.keys(localStorage).filter((k) => /^jp:\d{4}-\d{2}$/.test(k)).flatMap((k) => unpackMonth(k.slice(3), this.read(k.slice(3))));
+  }
+}
+
+class FirebaseStore extends MonthStore {
+  constructor(fb, db, user) { super(); this.fb = fb; this.db = db; this.user = user; }
   label() { return `Signed in as ${this.user.email}`; }
-  col() { return this.fb.collection(this.db, "users", this.user.uid, "entries"); }
+  ref(m) { return this.fb.doc(this.db, "users", this.user.uid, "months", m); }
   metaRef() { return this.fb.doc(this.db, "users", this.user.uid, "meta", "main"); }
-  subscribe(fn) {
-    this.fb.onSnapshot(this.col(), (snap) => fn(snap.docs.map((d) => ({ ...d.data(), id: d.id }))),
+  open(m) {
+    this.fb.onSnapshot(this.ref(m), (snap) => this.got(m, snap.exists() ? snap.data() : null),
       (err) => toast("Sync error: " + err.code));
+  }
+  // read from the server when online, so a stale cache never re-adds template items
+  async fresh(m) {
+    try { const s = await this.fb.getDoc(this.ref(m)); const d = s.exists() ? s.data() : {}; return { s: d.s || 0, e: d.e || {} }; }
+    catch { return this.months.get(m); }
+  }
+  async write(m, changes, seeded) {
+    const e = {};
+    for (const [id, v] of Object.entries(changes)) e[id] = v || this.fb.deleteField();
+    const patch = seeded ? { s: 1, e } : { e };
+    await this.fb.setDoc(this.ref(m), patch, { merge: true });
   }
   async loadMeta() { const s = await this.fb.getDoc(this.metaRef()); return s.exists() ? s.data() : {}; }
   async setMeta(patch) { await this.fb.setDoc(this.metaRef(), patch, { merge: true }); }
-  async put(id, e) { const { id: _, ...rest } = e; await this.fb.setDoc(this.fb.doc(this.col(), id), rest); }
-  async putMany(list) {
-    const b = this.fb.writeBatch(this.db);
-    list.forEach(([id, e]) => { const { id: _, ...rest } = e; b.set(this.fb.doc(this.col(), id), rest); });
-    await b.commit();
+  async all() {
+    const snap = await this.fb.getDocs(this.fb.collection(this.db, "users", this.user.uid, "months"));
+    return snap.docs.flatMap((d) => unpackMonth(d.id, d.data()));
   }
-  async update(id, patch) { await this.fb.updateDoc(this.fb.doc(this.col(), id), patch); }
-  async remove(id) { await this.fb.deleteDoc(this.fb.doc(this.col(), id)); }
 }
 
 /* =========================================================
@@ -205,7 +286,8 @@ async function start(store) {
   renderCats();
   $("#fDate").value = todayKey();
 
-  store.subscribe((list) => { S.entries = list; render(); });
+  store.onChange((list) => { S.entries = list; render(); });
+  await store.watch(neededMonths());
   S.meta = await store.loadMeta();
   if (!S.meta.template) { S.meta.template = DEFAULT_TEMPLATE; await store.setMeta({ template: DEFAULT_TEMPLATE }); }
   if (!S.meta.startMonth) { S.meta.startMonth = monthOf(todayKey()); await store.setMeta({ startMonth: S.meta.startMonth }); }
@@ -224,20 +306,19 @@ function setAvatar() {
    ========================================================= */
 async function ensureSeeded(m, force = false) {
   const now = monthOf(todayKey());
-  if (!force && (m > now || m < (S.meta.startMonth || now))) return;
-  const seeded = S.meta.seeded || {};
-  if (seeded[m] && !force) return;
-  const have = new Set(S.entries.filter((e) => e.date && monthOf(e.date) === m && e.tpl).map((e) => e.tplKey));
+  if (!force && (m > now || m < (S.meta.startMonth || now))) return 0;
   const items = (S.meta.template || []).map((t, i) => {
-    const tplKey = `${t.cat}:${t.name.toLowerCase()}`;
-    return [`tpl-${m}-${i}-${t.name.toLowerCase().replace(/[^a-z0-9ก-๙]+/g, "")}`, {
-      cat: t.cat, name: t.name, amount: t.amount ?? null, date: `${m}-01`, tpl: true, tplKey, ts: Date.now() + i,
-    }, tplKey];
-  }).filter(([, , k]) => !have.has(k)).map(([id, e]) => [id, e]);
-  if (items.length) await S.store.putMany(items);
-  S.meta.seeded = { ...seeded, [m]: true };
-  await S.store.setMeta({ seeded: S.meta.seeded });
-  return items.length;
+    const id = `tpl-${m}-${i}-${t.name.toLowerCase().replace(/[^a-z0-9ก-๙]+/g, "")}`;
+    return [id, { id, cat: t.cat, name: t.name, amount: t.amount ?? null, date: `${m}-01`, tplKey: `${t.cat}:${t.name.toLowerCase()}`, ts: Date.now() + i }];
+  });
+  return S.store.seed(m, items, force);
+}
+
+// the viewed month, the 5 before it (for the 6-month chart) and this month (for the summary)
+function neededMonths() {
+  const ms = new Set([monthOf(todayKey())]);
+  for (let i = 0; i < 6; i++) ms.add(addMonths(S.view, -i));
+  return [...ms];
 }
 
 /* =========================================================
@@ -652,8 +733,9 @@ function readTpl() {
   }).filter((r) => r.name);
 }
 
-function exportCSV() {
-  const rows = [["date", "category", "name", "amount"], ...[...S.entries].sort((a, b) => (a.date || "").localeCompare(b.date || ""))
+async function exportCSV() {
+  const all = await S.store.all();
+  const rows = [["date", "category", "name", "amount"], ...all.sort((a, b) => (a.date || "").localeCompare(b.date || ""))
     .map((e) => [e.date, CAT[e.cat]?.label || e.cat, e.name, e.amount ?? ""])];
   const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
@@ -697,7 +779,7 @@ function wireUI() {
     if (S.tab === "insights") renderInsights();
   });
 
-  const go = async (n) => { S.view = addMonths(S.view, n); await ensureSeeded(S.view); render(); };
+  const go = async (n) => { S.view = addMonths(S.view, n); render(); await S.store.watch(neededMonths()); await ensureSeeded(S.view); };
   $("#prevMonth").addEventListener("click", () => go(-1));
   $("#nextMonth").addEventListener("click", () => go(1));
   $("#monthLabel").addEventListener("click", () => { S.view = monthOf(todayKey()); render(); });
@@ -724,6 +806,7 @@ function wireUI() {
   // roll over at midnight / when returning to the app
   document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState !== "visible") return;
+    await S.store.watch(neededMonths());
     await ensureSeeded(monthOf(todayKey()));
     if (!$("#fAmt").value) $("#fDate").value = todayKey();
     render();
@@ -733,3 +816,5 @@ function wireUI() {
 $("#btnGoogle").addEventListener("click", googleSignIn);
 $("#btnLocal").addEventListener("click", startLocal);
 boot().catch((e) => { console.error(e); showLogin(); $("#loginNote").textContent = "Could not load sign-in: " + e.message; });
+
+if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});

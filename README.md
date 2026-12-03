@@ -13,6 +13,13 @@ A fast money tracker you open from your iPhone home screen. Plain HTML/CSS/JS, n
 - **Left today** = daily budget − spent today.
 - Spending means Food, Shopping and Etc. Amounts accept sums like `45+30`.
 
+## Storage
+
+Each month is one small record (a few KB, even with many entries a day), so a year is about 12 records.
+The app only loads the month you are looking at, the 5 before it (for the 6-month chart) and the current month.
+Older months stay stored but are never downloaded until you go back to them or export a CSV, so it stays just as fast after years of use.
+The app files are cached on the phone (`sw.js`), so it opens instantly and works offline. After an update, the new version shows on the next open.
+
 ## Run it
 
 Open `index.html` through any static server (or GitHub Pages). Without Firebase it runs on this device only (localStorage).
