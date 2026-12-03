@@ -473,10 +473,31 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .msg { display: flex; align-items: center; gap: 4px; margin: 5px 0; }
 .msg.me { flex-direction: row-reverse; }
 .msg .bub {
+  position: relative;
   display: flex; align-items: center; gap: 6px; max-width: 86%;
   border: 2px solid var(--line); border-radius: 18px 18px 18px 6px; padding: 4px 6px 4px 12px; background: #fff;
 }
 .msg.me .bub { border-radius: 18px 18px 6px 18px; }
+/* save status: a small sticker on the bubble's bottom edge, text + shape so it never reads as a validation colour */
+.msg { margin: 5px 0 9px; }
+.b-st { position: absolute; right: 12px; bottom: -9px; display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; height: 17px; border: 1.5px solid var(--line); border-radius: 9px; font-family: var(--f-head); font-weight: 600; font-size: .64rem; line-height: 1; background: #fff; color: var(--ink); white-space: nowrap; transition: opacity .35s, transform .35s; pointer-events: none; }
+.msg.me .b-st { right: auto; left: 12px; }
+.b-st::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
+.b-st.saving { background: var(--yellow); }
+.b-st.saving::before { background: none; border: 1.5px solid var(--ink); border-right-color: transparent; width: 6px; height: 6px; animation: spin .7s linear infinite; }
+.b-st.phone { background: #fff3cf; }
+.b-st.phone::before { border-radius: 2px; width: 5px; height: 8px; background: none; border: 1.5px solid var(--ink); }
+.b-st.saved { background: var(--blue); color: #fff; }
+.b-st.saved::before { width: 7px; height: 4px; border-radius: 0; background: none; border: solid #fff; border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
+.b-st.failed { background: var(--red); color: #fff; }
+.b-st.failed::before { content: "!"; width: auto; height: auto; background: none; font-size: .7rem; }
+.b-st.gone { opacity: 0; transform: translateY(3px); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.sync { display: inline-flex; align-self: flex-start; width: max-content; align-items: center; gap: 4px; margin-top: 2px; padding: 0 7px; height: 17px; border-radius: 9px; border: 1.5px solid var(--line); font-family: var(--f-head); font-weight: 600; font-size: .64rem; vertical-align: 1px; }
+.sync::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.sync.ok { background: #fff; color: var(--blue); }
+.sync.wait { background: var(--yellow); color: var(--ink); }
+.sync.bad { background: var(--red); color: #fff; }
 .msg.c-fixed .bub { background: #fff1b8; }
 .msg.c-income .bub { background: #c9f2dc; }
 .msg.c-saving .bub { background: #d3eeff; }

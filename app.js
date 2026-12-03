@@ -90,7 +90,13 @@ const unpack = (m, id, o) => ({
 const unpackMonth = (m, doc) => Object.entries(doc?.e || {}).map(([id, o]) => unpack(m, id, o));
 
 class MonthStore {
-  constructor() { this.months = new Map(); this.loading = new Map(); this.where = new Map(); this.fn = null; }
+  constructor() { this.months = new Map(); this.loading = new Map(); this.where = new Map(); this.fn = null; this.inflight = 0; this.failed = null; }
+  // server confirmations still out, and the last refused write: drives the "Synced / Saving / Not saved" pill
+  track(p) {
+    this.inflight++; this.failed = null; paintSync();
+    return p.then(() => true, (err) => { this.failed = err; saveFailed(err); return false; })
+      .finally(() => { this.inflight--; paintSync(); });
+  }
   onChange(fn) { this.fn = fn; }
   emit() { if (this.fn) this.fn([...this.months].flatMap(([m, doc]) => unpackMonth(m, doc))); }
   got(m, doc) {
@@ -116,10 +122,11 @@ class MonthStore {
     const m = monthOf(e.date), prev = this.where.get(id);
     await this.watch([m]);
     if (prev && prev !== m) await this.write(prev, { [id]: null });
-    await this.write(m, { [id]: pack(e) });
+    return this.write(m, { [id]: pack(e) });
   }
-  async update(id, patch) { const cur = this.get(id); if (cur) await this.put(id, { ...cur, ...patch }); }
-  async remove(id) { const m = this.where.get(id); if (m) await this.write(m, { [id]: null }); }
+  // each write resolves once it is on this device; .synced resolves true/false when the cloud answers
+  async update(id, patch) { const cur = this.get(id); if (cur) return this.put(id, { ...cur, ...patch }); }
+  async remove(id) { const m = this.where.get(id); if (m) return this.write(m, { [id]: null }); }
   // add template items the month does not have yet; returns how many were added
   async seed(m, items, force) {
     await this.watch([m]);
@@ -161,6 +168,7 @@ class LocalStore extends MonthStore {
     if (Object.keys(doc.e).length || doc.s) localStorage.setItem("jp:" + m, JSON.stringify(doc));
     else localStorage.removeItem("jp:" + m);
     this.got(m, doc);
+    return { local: true, synced: Promise.resolve(true) };
   }
   async loadMeta() { return JSON.parse(localStorage.getItem("jp:meta") || "{}"); }
   async setMeta(patch) { localStorage.setItem("jp:meta", JSON.stringify({ ...(await this.loadMeta()), ...patch })); }
@@ -198,8 +206,8 @@ class FirebaseStore extends MonthStore {
     const e = {};
     for (const [id, v] of Object.entries(changes)) e[id] = v || this.fb.deleteField();
     const patch = seeded ? { s: 1, e } : { e };
-    try { await this.fb.setDoc(this.ref(m), patch, { merge: true }); }
-    catch (err) { saveFailed(err); throw err; }
+    // don't wait for the server: offline the write sits in the phone's cache and goes up later
+    return { local: false, synced: this.track(this.fb.setDoc(this.ref(m), patch, { merge: true })) };
   }
   async loadMeta() { const s = await this.fb.getDoc(this.metaRef()); return s.exists() ? s.data() : {}; }
   async setMeta(patch) { try { await this.fb.setDoc(this.metaRef(), patch, { merge: true }); } catch (err) { saveFailed(err); throw err; } }
@@ -489,6 +497,7 @@ function renderChat() {
   $(".chat-mo").classList.toggle("future", m > now);
   const st = monthStats(m);
   $("#chatSub").textContent = `${list.length} items${blanks ? ` · ${blanks} to fill` : ""}`;
+  paintSync();
   $("#chatSum").innerHTML = `<span>In <b>${fmt(st.income, { dec: 0 })}</b></span><span>Fixed <b>${fmt(st.fixed, { dec: 0 })}</b></span><span>Saved <b>${fmt(st.saving, { dec: 0 })}</b></span><span class="pool">Spendable <b>${fmt(st.pool, { dec: 0 })}</b></span>`;
   // keep focus and typing if the user is mid-edit when a sync arrives
   const act = document.activeElement, keep = act && act.closest?.("#chatList") ? [act.dataset.id, act.dataset.f, act.value, act.selectionStart, act.selectionEnd] : null;
@@ -500,6 +509,7 @@ function renderChat() {
       <div class="bub">
         <input class="b-nm" data-id="${e.id}" data-f="name" value="${esc(e.name)}" aria-label="Name" />
         <span class="b-am"><span>฿</span><input class="b-amt ${e.amount == null ? "blank" : ""}" data-id="${e.id}" data-f="amount" value="${e.amount ?? ""}" placeholder="fill in" inputmode="decimal" aria-label="${esc(e.name)} amount" /></span>
+        ${rowTag(`${e.id}:amount`) || rowTag(`${e.id}:name`)}
       </div>
       <button type="button" class="b-x" data-cdel="${e.id}" aria-label="Remove ${esc(e.name)}">${X_ICON}</button>
     </li>`;
@@ -565,21 +575,54 @@ function chatFlush() {
   const a = document.activeElement;
   if (a?.dataset?.f && a.closest("#chatList")) chatSave(a, true);
 }
+// per-field sticker under each bubble: saving -> saved (or "on phone" offline, or "not saved")
+const rowSt = new Map(), rowT = new Map();
+const ROW_LABEL = { saving: "Saving", phone: "On phone", saved: "Saved", failed: "Not saved" };
+function rowTag(k) { const st = rowSt.get(k); return st ? `<span class="b-st ${st}" data-st-for="${k}" role="status">${ROW_LABEL[st]}</span>` : ""; }
+function setRow(k, st) {
+  clearTimeout(rowT.get(k));
+  if (st) rowSt.set(k, st); else rowSt.delete(k);
+  const bub = $(`#chatList [data-id="${k.split(":")[0]}"]`)?.closest(".bub");
+  if (bub) { bub.querySelector(".b-st")?.remove(); bub.insertAdjacentHTML("beforeend", rowTag(k)); }
+  if (st === "saved") rowT.set(k, setTimeout(() => {
+    const el = $(`#chatList [data-st-for="${k}"]`);
+    if (el) { el.classList.add("gone"); setTimeout(() => rowSt.get(k) === "saved" && setRow(k, null), 400); } else rowSt.delete(k);
+  }, 2200));
+}
 async function chatSave(inp, quiet) {
   chatTimers.delete(inp.dataset.id + inp.dataset.f);
+  const k = `${inp.dataset.id}:${inp.dataset.f}`;
   const e = S.entries.find((x) => x.id === inp.dataset.id);
   if (!e) return;
   if (inp.dataset.f === "name") {
     const n = inp.value.trim();
-    if (n && n !== e.name) { await S.store.update(e.id, { name: n }); if (!quiet) toast("Saved"); }
-    else if (!quiet) inp.value = e.name;
+    if (n && n !== e.name) return showSaved(k, await S.store.update(e.id, { name: n }));
+    if (!quiet) inp.value = e.name;
+    if (rowSt.get(k) === "saving") setRow(k, "saved");
     return;
   }
   const raw = inp.value.trim();
   const v = raw === "" ? null : parseAmount(raw);
   if (v !== null && !Number.isFinite(v)) { if (!quiet) { shake(inp); inp.value = e.amount ?? ""; } return; }
   const val = v === null ? null : Math.abs(v);
-  if (val !== e.amount) { await S.store.update(e.id, { amount: val }); if (!quiet) toast("Saved"); }
+  if (val !== e.amount) return showSaved(k, await S.store.update(e.id, { amount: val }));
+  if (rowSt.get(k) === "saving") setRow(k, "saved");
+}
+async function showSaved(k, r) {
+  if (!r) return setRow(k, "failed");
+  if (!r.local) setRow(k, navigator.onLine ? "saving" : "phone");
+  setRow(k, (await r.synced) ? "saved" : "failed");
+}
+
+// Whole-app status: always visible in the chat header.
+function paintSync() {
+  const el = $("#chatSync"); if (!el || !S.store) return;
+  const st = S.store, cloud = st instanceof FirebaseStore;
+  const [cls, txt] = st.failed ? ["bad", "Not saved"]
+    : st.inflight && !navigator.onLine ? ["wait", "Offline · on phone, will sync"]
+    : st.inflight ? ["wait", "Saving"]
+    : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["ok", "Saved on this phone"];
+  el.className = "sync " + cls; el.textContent = txt;
 }
 async function chatAdd(ev) {
   ev.preventDefault();
@@ -1127,7 +1170,7 @@ async function submitForm(ev) {
     const id = uid();
     await S.store.put(id, { ...entry, ts: Date.now() });
     if (monthOf(date) !== S.view) await ensureSeeded(monthOf(date));
-    toast(`${CAT[S.cat].label} ${fmt(entry.amount)} added`, "Undo", () => S.store.remove(id));
+    toast(`${CAT[S.cat].label} ${fmt(entry.amount)} added${navigator.onLine ? "" : " · on phone, will sync"}`, "Undo", () => S.store.remove(id));
     $("#fName").value = ""; $("#fAmt").value = "";
     localStorage.removeItem("jp:draft");
     $("#fDate").value = todayKey();
@@ -1300,7 +1343,8 @@ function wireUI() {
     if (n || a) localStorage.setItem("jp:draft", JSON.stringify({ n, a, c: S.cat }));
     else localStorage.removeItem("jp:draft");
   }));
-  $("#chatList").addEventListener("input", (e) => { if (e.target.dataset.f) chatSoon(e.target); });
+  $("#chatList").addEventListener("input", (e) => { if (e.target.dataset.f) { setRow(`${e.target.dataset.id}:${e.target.dataset.f}`, "saving"); chatSoon(e.target); } });
+  addEventListener("online", paintSync); addEventListener("offline", paintSync);
   addEventListener("pagehide", chatFlush);
   document.addEventListener("visibilitychange", () => { if (document.hidden) chatFlush(); });
   $("#chatList").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.f) { e.preventDefault(); e.target.blur(); } });

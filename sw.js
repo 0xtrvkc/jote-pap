@@ -1,6 +1,6 @@
 // Keeps the app on the phone so it opens instantly, even offline.
 // Shows the saved copy right away and fetches the new one in the background.
-const CACHE = "jotepap-v12";
+const CACHE = "jotepap-v13";
 const SHELL = ["./", "index.html", "styles.css", "landing.css", "landing.js", "app.js", "config.js", "manifest.webmanifest", "icons/favicon.svg", "icons/apple-touch-icon.png"];
 const CDN = /^https:\/\/(fonts\.googleapis\.com|fonts\.gstatic\.com|www\.gstatic\.com\/firebasejs)\//;
 
