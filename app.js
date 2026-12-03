@@ -464,12 +464,14 @@ function itemHTML(e, { showDate = false, fill = false } = {}) {
     <span class="nm"><b>${esc(e.name || c.label)}</b><small>${sub}</small></span>
     ${am}
     <button class="x" data-del="${e.id}" aria-label="Delete ${esc(e.name)}">${X_ICON}</button>
+    ${entTag(e.id)}
   </li>`;
 }
 function fmtDate(k) { const d = new Date(k + "T00:00:00"); return `${DOW[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}`; }
 const byNewest = (a, b) => (b.date || "").localeCompare(a.date || "") || (b.ts || 0) - (a.ts || 0);
 
 function renderToday() {
+  paintSync();
   const t = todayKey();
   const list = S.entries.filter((e) => e.date === t && !e.tpl).sort(byNewest);
   $("#todayTitle").textContent = `Today · ${fmtDate(t)}`;
@@ -608,21 +610,33 @@ async function chatSave(inp, quiet) {
   if (val !== e.amount) return showSaved(k, await S.store.update(e.id, { amount: val }));
   if (rowSt.get(k) === "saving") setRow(k, "saved");
 }
-async function showSaved(k, r) {
-  if (!r) return setRow(k, "failed");
-  if (!r.local) setRow(k, navigator.onLine ? "saving" : "phone");
-  setRow(k, (await r.synced) ? "saved" : "failed");
+async function showSaved(k, r, set = setRow) {
+  if (!r) return set(k, "failed");
+  if (!r.local) set(k, navigator.onLine ? "saving" : "phone");
+  set(k, (await r.synced) ? "saved" : "failed");
+}
+// same sticker on rows of the daily lists (Today, day spend list), keyed by entry id
+const entSt = new Map(), entT = new Map();
+function entTag(id) { const st = entSt.get(id); return st ? `<span class="b-st ${st}" role="status">${ROW_LABEL[st]}</span>` : ""; }
+function setEnt(id, st) {
+  clearTimeout(entT.get(id));
+  if (st) entSt.set(id, st); else entSt.delete(id);
+  document.querySelectorAll(`.item[data-edit="${id}"]`).forEach((li) => { li.querySelector(".b-st")?.remove(); li.insertAdjacentHTML("beforeend", entTag(id)); });
+  if (st === "saved") entT.set(id, setTimeout(() => {
+    document.querySelectorAll(`.item[data-edit="${id}"] .b-st`).forEach((el) => el.classList.add("gone"));
+    setTimeout(() => entSt.get(id) === "saved" && setEnt(id, null), 400);
+  }, 2200));
 }
 
 // Whole-app status: always visible in the chat header.
 function paintSync() {
-  const el = $("#chatSync"); if (!el || !S.store) return;
+  if (!S.store) return;
   const st = S.store, cloud = st instanceof FirebaseStore;
   const [cls, txt] = st.failed ? ["bad", "Not saved"]
     : st.inflight && !navigator.onLine ? ["wait", "Offline · on phone, will sync"]
     : st.inflight ? ["wait", "Saving"]
-    : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["ok", "Saved on this phone"];
-  el.className = "sync " + cls; el.textContent = txt;
+    : cloud ? ["ok", navigator.onLine ? "All synced" : "Offline · all on phone"] : ["ok", "Saved on phone"];
+  document.querySelectorAll(".js-sync").forEach((el) => { el.className = "sync js-sync " + cls; el.textContent = txt; });
 }
 async function chatAdd(ev) {
   ev.preventDefault();
@@ -1163,12 +1177,16 @@ async function submitForm(ev) {
   const entry = { cat: S.cat, name: name || CAT[S.cat].label, amount: SIGNED.has(S.cat) ? amount : Math.abs(amount), date };
 
   if (S.editing) {
-    await S.store.update(S.editing, entry);
-    toast("Saved");
+    const eid = S.editing;
+    setEnt(eid, "saving");
+    const r = await S.store.update(eid, entry);
     cancelEdit();
+    showSaved(eid, r, setEnt);
   } else {
     const id = uid();
-    await S.store.put(id, { ...entry, ts: Date.now() });
+    entSt.set(id, "saving");
+    const r = await S.store.put(id, { ...entry, ts: Date.now() });
+    showSaved(id, r, setEnt);
     if (monthOf(date) !== S.view) await ensureSeeded(monthOf(date));
     toast(`${CAT[S.cat].label} ${fmt(entry.amount)} added${navigator.onLine ? "" : " · on phone, will sync"}`, "Undo", () => S.store.remove(id));
     $("#fName").value = ""; $("#fAmt").value = "";
@@ -1213,8 +1231,8 @@ async function fill(id, val) {
   const v = parseAmount(val);
   if (!Number.isFinite(v)) return;
   const e = S.entries.find((x) => x.id === id);
-  await S.store.update(id, { amount: e && SIGNED.has(e.cat) ? v : Math.abs(v) });
-  toast("Saved");
+  setEnt(id, "saving");
+  showSaved(id, await S.store.update(id, { amount: e && SIGNED.has(e.cat) ? v : Math.abs(v) }), setEnt);
 }
 
 function shake(el) { el.animate([{ transform: "translateX(0)" }, { transform: "translateX(-6px)" }, { transform: "translateX(6px)" }, { transform: "translateX(0)" }], { duration: 220 }); }
