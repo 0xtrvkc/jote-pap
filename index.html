@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Jote Pap · จดแป๊ป</title>
+  <meta name="description" content="Jote Pap (จดแป๊ป) — quick money tracker" />
+  <meta name="theme-color" content="#1F5BFF" />
+
+  <!-- Icons -->
+  <link rel="icon" type="image/svg+xml" href="icons/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="manifest" href="manifest.webmanifest" />
+
+  <!-- iPhone home-screen app -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Jote Pap" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Mitr:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- ============ LOGIN ============ -->
+  <section id="login" class="login" hidden>
+    <div class="login-card">
+      <img src="icons/favicon.svg" alt="" class="login-logo" width="96" height="96" />
+      <h1 class="brand-lg">Jote Pap</h1>
+      <p class="brand-th">จดแป๊ป</p>
+      <p class="login-sub">Write it down. Takes a second.</p>
+      <button id="btnGoogle" class="btn btn-google" type="button">
+        <svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.3-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.3-.4-3.5z"/></svg>
+        Sign in with Google
+      </button>
+      <p id="loginNote" class="login-note"></p>
+      <button id="btnLocal" class="btn btn-ghost" type="button">Use on this device only</button>
+    </div>
+  </section>
+
+  <!-- ============ APP ============ -->
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="brand">
+        <img src="icons/favicon.svg" alt="" width="34" height="34" />
+        <div>
+          <div class="brand-name">Jote Pap</div>
+          <div class="brand-sub">จดแป๊ป</div>
+        </div>
+      </div>
+      <div class="month-switch">
+        <button class="icon-btn" id="prevMonth" aria-label="Previous month">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" /></svg>
+        </button>
+        <button id="monthLabel" class="month-label" type="button">—</button>
+        <button class="icon-btn" id="nextMonth" aria-label="Next month">
+          <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg>
+        </button>
+      </div>
+      <button class="avatar" id="btnMenu" aria-label="Settings">
+        <img id="avatarImg" alt="" hidden />
+        <span id="avatarTxt">JP</span>
+      </button>
+    </header>
+
+    <main class="layout">
+      <!-- ===== LEFT / MOBILE MAIN ===== -->
+      <div class="col col-main">
+        <!-- Summary -->
+        <section class="summary" aria-label="Today summary">
+          <div class="sum-card sum-left">
+            <div class="sum-k">Left today</div>
+            <div class="sum-v" id="sLeftToday">฿0</div>
+            <div class="sum-bar"><span id="sBar"></span></div>
+            <div class="sum-foot" id="sBudget">Daily budget ฿0</div>
+          </div>
+          <div class="sum-pair">
+            <div class="sum-card sum-spent">
+              <div class="sum-k">Spent today</div>
+              <div class="sum-v sm" id="sSpentToday">฿0</div>
+            </div>
+            <div class="sum-card sum-month">
+              <div class="sum-k">Month left</div>
+              <div class="sum-v sm" id="sMonthLeft">฿0</div>
+              <div class="sum-foot" id="sDaysLeft">0 days</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Quick add -->
+        <section class="card add" aria-label="Add entry">
+          <div class="cats" id="cats" role="radiogroup" aria-label="Category"></div>
+          <form id="addForm" autocomplete="off">
+            <div class="row">
+              <input id="fName" class="inp" placeholder="What for?" maxlength="60" enterkeyhint="next" />
+              <div class="amt-wrap">
+                <span class="cur">฿</span>
+                <input id="fAmt" class="inp amt" placeholder="0" inputmode="decimal" enterkeyhint="done" />
+              </div>
+            </div>
+            <div class="sugg" id="sugg"></div>
+            <div class="row row-actions">
+              <input id="fDate" type="date" class="inp date" aria-label="Date" />
+              <button id="btnCancelEdit" type="button" class="btn btn-ghost sm" hidden>Cancel</button>
+              <button id="btnAdd" type="submit" class="btn btn-add">Add</button>
+            </div>
+          </form>
+        </section>
+
+        <!-- Mobile tabs -->
+        <nav class="tabs" id="tabs" role="tablist">
+          <button class="tab on" data-tab="today" role="tab">Today</button>
+          <button class="tab" data-tab="month" role="tab">Month</button>
+          <button class="tab" data-tab="insights" role="tab">Insights</button>
+        </nav>
+
+        <section class="card pane" data-pane="today">
+          <div class="pane-h">
+            <h2 id="todayTitle">Today</h2>
+            <span class="muted" id="todayCount"></span>
+          </div>
+          <ul class="list" id="listToday"></ul>
+        </section>
+      </div>
+
+      <!-- ===== RIGHT / INSIGHTS ===== -->
+      <div class="col col-side">
+        <section class="pane" data-pane="insights">
+          <div class="kpis" id="kpis"></div>
+
+          <div class="card chart-card">
+            <div class="pane-h"><h2>Daily spending</h2><span class="muted legend-line"><i class="ln"></i>daily budget</span></div>
+            <div class="chart" id="chDaily"></div>
+          </div>
+
+          <div class="grid2">
+            <div class="card chart-card">
+              <div class="pane-h"><h2>Where it went</h2></div>
+              <div id="chCats"></div>
+            </div>
+            <div class="card chart-card">
+              <div class="pane-h"><h2>Spent vs plan</h2><span class="muted legend-line"><i class="ln dash"></i>plan</span></div>
+              <div class="chart" id="chCum"></div>
+            </div>
+          </div>
+
+          <div class="grid2">
+            <div class="card chart-card">
+              <div class="pane-h"><h2>Top items</h2></div>
+              <ol class="top" id="topItems"></ol>
+            </div>
+            <div class="card chart-card">
+              <div class="pane-h"><h2>Last 6 months</h2><span class="muted">variable spend</span></div>
+              <div class="chart" id="chMonths"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card pane" data-pane="month">
+          <div class="pane-h">
+            <h2>Fixed &amp; income</h2>
+            <span class="muted" id="fixedTotal"></span>
+          </div>
+          <ul class="list" id="listFixed"></ul>
+          <div class="pane-h mt">
+            <h2>All entries</h2>
+            <span class="muted" id="monthCount"></span>
+          </div>
+          <div id="listMonth"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ============ SETTINGS SHEET ============ -->
+  <div class="sheet-bg" id="sheetBg" hidden></div>
+  <section class="sheet" id="sheet" hidden aria-label="Settings">
+    <div class="sheet-h">
+      <h2>Settings</h2>
+      <button class="icon-btn" id="btnCloseSheet" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <p class="muted" id="whoami"></p>
+    <h3>Monthly template</h3>
+    <p class="muted small">Added automatically at the start of every month. Leave an amount empty to fill it in later (like water and electricity).</p>
+    <div id="tplRows"></div>
+    <div class="row">
+      <button class="btn btn-ghost sm" id="btnTplAdd" type="button">Add row</button>
+      <button class="btn btn-add sm" id="btnTplSave" type="button">Save template</button>
+    </div>
+    <button class="btn btn-ghost sm wide" id="btnTplApply" type="button">Add missing template items to this month</button>
+    <h3>Data</h3>
+    <div class="row">
+      <button class="btn btn-ghost sm" id="btnExport" type="button">Export CSV</button>
+      <button class="btn btn-danger sm" id="btnSignOut" type="button">Sign out</button>
+    </div>
+  </section>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="config.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
