@@ -131,7 +131,10 @@ class MonthStore {
   async seed(m, items, force) {
     await this.watch([m]);
     const doc = await this.fresh(m);
-    if (!doc || (doc.s && !force)) return 0;
+    if (!doc) return 0;
+    // "already added" counts only if the month really holds bills (a month moved from the
+    // old database could carry the mark with no bills in it)
+    if (doc.s && !force && Object.values(doc.e).some((o) => o.k)) return 0;
     const have = new Set(Object.values(doc.e).map((o) => o.k).filter(Boolean));
     const add = {};
     items.filter(([, e]) => !have.has(e.tplKey) && !doc.e[e.id]).forEach(([id, e]) => (add[id] = pack(e)));
@@ -473,7 +476,7 @@ async function start(store) {
   const sure = meta && !meta._cached;
   S.meta = meta ? { ...meta } : {};
   delete S.meta._cached;
-  if (sure && !S.meta.template) { S.meta.template = DEFAULT_TEMPLATE; await store.setMeta({ template: DEFAULT_TEMPLATE }); }
+  if (sure && !S.meta.template?.length) { S.meta.template = DEFAULT_TEMPLATE; await store.setMeta({ template: DEFAULT_TEMPLATE }); }
   if (sure && !S.meta.startMonth) { S.meta.startMonth = await firstMonth(store); await store.setMeta({ startMonth: S.meta.startMonth }); }
   if (sure) await ensureSeeded(monthOf(todayKey()));
   render();
