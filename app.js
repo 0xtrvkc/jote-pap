@@ -576,7 +576,10 @@ function renderSummary() {
   lt.classList.toggle("neg", s.leftToday < 0);
   $("#sSpentToday").textContent = fmt(s.spentToday);
   $("#sMonthLeft").textContent = fmt(s.monthLeft);
-  $("#sBudget").textContent = `Daily budget ${fmt(s.budget)}`;
+  const after = s.daysLeft - 1;                      // days after today
+  $("#sBudget").textContent = after > 0
+    ? `Today's budget ${fmt(s.budget)} · from tomorrow ${fmt(s.monthLeft / after)}/day`
+    : `Today's budget ${fmt(s.budget)} · last day of the month`;
   $("#sDaysLeft").textContent = `${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left`;
   const pct = s.budget > 0 ? Math.min(100, (s.spentToday / s.budget) * 100) : s.spentToday > 0 ? 100 : 0;
   const bar = $("#sBar");

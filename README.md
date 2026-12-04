@@ -27,7 +27,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 ## How the numbers work
 
 - **Spendable for the month** = income − fixed costs − saving.
-- **Daily budget** = (spendable − spending before today) ÷ days left, including today.
+- **Today's budget** = (spendable − spending before today) ÷ days left, including today. It is set at the start of the day and does not shrink as you spend today. **From tomorrow** = what is left after today ÷ the days after today (the same number as Safe / day in Insights).
 - **Left today** = daily budget − spent today.
 - **Spending** means Food, Shopping and Etc.
 
