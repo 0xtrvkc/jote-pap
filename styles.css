@@ -176,9 +176,16 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
   background: color-mix(in srgb, var(--chip) 22%, #fff); color: var(--ink);
   font-family: var(--f-head); font-weight: 600; font-size: .66rem; line-height: 1.1;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-  white-space: nowrap; min-width: 0; overflow: hidden;
+  white-space: nowrap; min-width: 0; overflow: hidden; position: relative;
   transition: transform .06s ease, background .1s ease;
 }
+/* radar blip: a dot in the corner that pings out, one button after another */
+.cat::before, .cat::after { content: ""; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--c); }
+.cat::after { background: none; border: 1.5px solid var(--c); box-sizing: border-box; animation: blip 3s ease-out infinite; animation-delay: calc(var(--i, 0) * .5s); opacity: 0; }
+.cat[aria-checked="true"]::before { background: var(--on, #fff); }
+.cat[aria-checked="true"]::after { border-color: var(--on, #fff); animation-duration: 1.2s; animation-delay: 0s; }
+@keyframes blip { 0% { transform: scale(1); opacity: .9; } 45%, 100% { transform: scale(3.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .cat::after { animation: none; } }
 .cat span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .cat .ico { width: 18px; height: 18px; flex: none; color: var(--c); stroke-width: 2.2; }
 .cat[aria-checked="true"] { background: var(--chip); color: var(--on, #fff); box-shadow: 2px 2px 0 var(--ink); transform: translate(-1px, -1px); }
