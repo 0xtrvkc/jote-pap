@@ -170,15 +170,17 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .sum-bar span.over { background: var(--red); }
 
 /* ---------- Add form ---------- */
-.cats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.cats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; margin-bottom: 10px; }
 .cat {
-  border: 2px solid var(--line); border-radius: 12px; padding: 7px 6px;
-  background: var(--card); color: var(--ink);
-  font-family: var(--f-head); font-weight: 600; font-size: .84rem;
-  display: flex; align-items: center; justify-content: center; gap: 6px;
+  border: 2px solid var(--line); border-radius: 10px; padding: 5px 2px 4px;
+  background: color-mix(in srgb, var(--chip) 22%, #fff); color: var(--ink);
+  font-family: var(--f-head); font-weight: 600; font-size: .66rem; line-height: 1.1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  white-space: nowrap; min-width: 0; overflow: hidden;
   transition: transform .06s ease, background .1s ease;
 }
-.cat .ico { width: 17px; height: 17px; flex: none; color: var(--c); }
+.cat span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.cat .ico { width: 18px; height: 18px; flex: none; color: var(--c); stroke-width: 2.2; }
 .cat[aria-checked="true"] { background: var(--chip); color: var(--on, #fff); box-shadow: 2px 2px 0 var(--ink); transform: translate(-1px, -1px); }
 .cat[aria-checked="true"] .ico { color: currentColor; }
 .ico { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

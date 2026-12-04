@@ -654,11 +654,12 @@ const ICO = {
   dinner: `<path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/>`,
   drink: `<path d="M5 8h11v5.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V8z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5v2M12.5 3.5v2"/>`,
 };
+const CAT_SHORT = { shopping: "Shop", fixed: "Fixed" };   // the small category buttons
 const ico = (k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO[k] || ""}</svg>`;
 function renderCats() {
   $("#cats").innerHTML = CATS.map((c) => `
     <button type="button" class="cat" role="radio" data-cat="${c.id}" aria-checked="${c.id === S.cat}"
-      style="--c:${c.color};--chip:${c.chip};--on:${["fixed", "saving"].includes(c.id) ? "var(--ink)" : "#fff"}">${ico(c.id)}<span>${c.label}</span></button>`).join("");
+      aria-label="${c.label}" style="--c:${c.color};--chip:${c.chip};--on:${["fixed", "saving"].includes(c.id) ? "var(--ink)" : "#fff"}">${ico(c.id)}<span aria-hidden="true">${CAT_SHORT[c.id] || c.label}</span></button>`).join("");
 }
 
 // three fixed quick picks: they put the name in, switch to Food, and bring back the last amount used for that name
