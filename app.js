@@ -642,25 +642,32 @@ function renderSummary() {
   bar.classList.toggle("over", leftToday < 0);
 }
 
+// small line icons (24×24, drawn with the text colour)
+const ICO = {
+  food: `<path d="M7 3v7M4.5 3v4.5a2.5 2.5 0 0 0 5 0V3M7 10v11"/><path d="M18 21V3c-2.2 1.2-3.5 4-3.5 8H18"/>`,
+  shopping: `<path d="M5 8h14l-1.2 12.5H6.2L5 8z"/><path d="M9 10V6.5a3 3 0 0 1 6 0V10"/>`,
+  fixed: `<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6M9 12h6M9 16h3"/>`,
+  other: `<circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/>`,
+  income: `<path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 14v6h16v-6"/>`,
+  saving: `<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M12 9v1M7 19v2M17 19v2"/>`,
+  lunch: `<circle cx="12" cy="12" r="3.8"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>`,
+  dinner: `<path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/>`,
+  drink: `<path d="M5 8h11v5.5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V8z"/><path d="M16 10h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8.5 3.5v2M12.5 3.5v2"/>`,
+};
+const ico = (k) => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICO[k] || ""}</svg>`;
 function renderCats() {
   $("#cats").innerHTML = CATS.map((c) => `
     <button type="button" class="cat" role="radio" data-cat="${c.id}" aria-checked="${c.id === S.cat}"
-      style="${c.id === S.cat ? `background:${c.chip};--on:${["fixed", "saving"].includes(c.id) ? "var(--ink)" : "#fff"}` : ""}">
-      <i style="background:${c.chip}"></i>${c.label}
-    </button>`).join("");
+      style="--c:${c.color};--chip:${c.chip};--on:${["fixed", "saving"].includes(c.id) ? "var(--ink)" : "#fff"}">${ico(c.id)}<span>${c.label}</span></button>`).join("");
 }
 
+// three fixed quick picks: they put the name in, switch to Food, and bring back the last amount used for that name
+const QUICK = [["lunch", "Lunch"], ["dinner", "Dinner"], ["drink", "Drink"]];
 function renderSuggestions() {
-  const tally = new Map();
-  S.entries.filter((e) => e.cat === S.cat && e.name && !e.tpl).forEach((e) => {
-    const k = e.name.trim().toLowerCase();
-    const t = tally.get(k) || { name: e.name.trim(), n: 0, last: 0, amount: e.amount };
-    t.n++; if ((e.ts || 0) >= t.last) { t.last = e.ts || 0; t.amount = e.amount; t.name = e.name.trim(); }
-    tally.set(k, t);
-  });
-  const top = [...tally.values()].sort((a, b) => b.n - a.n || b.last - a.last).slice(0, 10);
-  $("#sugg").innerHTML = top.map((t) =>
-    `<button type="button" class="chip" data-name="${esc(t.name)}" data-amt="${t.amount ?? ""}">${esc(t.name)}</button>`).join("");
+  const last = (n) => S.entries.filter((e) => e.cat === "food" && e.name && e.name.trim().toLowerCase() === n.toLowerCase() && e.amount != null)
+    .sort((a, b) => (b.ts || 0) - (a.ts || 0))[0]?.amount;
+  $("#sugg").innerHTML = QUICK.map(([k, n]) => { const a = last(n);
+    return `<button type="button" class="chip" data-name="${n}" data-cat="food" data-amt="${a ?? ""}">${ico(k)}${n}</button>`; }).join("");
 }
 
 const X_ICON = `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
@@ -2269,6 +2276,7 @@ function wireUI() {
   $("#fName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#fAmt").focus(); } });
   $("#sugg").addEventListener("click", (e) => {
     const b = e.target.closest("[data-name]"); if (!b) return;
+    if (b.dataset.cat && b.dataset.cat !== S.cat) selectCat(b.dataset.cat);
     $("#fName").value = b.dataset.name;
     if (b.dataset.amt && !$("#fAmt").value) $("#fAmt").value = b.dataset.amt;
     $("#fAmt").focus(); $("#fAmt").select();

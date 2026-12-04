@@ -6,7 +6,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 
 ## What it does
 
-- **Phone first.** The yellow box shows what you can still spend today. Add an entry in two taps: a category, then the amount. Names you use often come back as one-tap buttons, and amounts accept sums like `45+30`.
+- **Phone first.** The yellow box shows what you can still spend today. Add an entry in two taps: a category, then the amount. Each category has a small icon. Three quick buttons, **Lunch**, **Dinner** and **Drink**, switch to Food, fill in the name and bring back the last amount you used for it. Amounts accept sums like `45+30`.
 - **Fixed & income chat.** The round yellow button holds rent, bills, salary and savings, shown as chat bubbles. Tap a number to change it, add or remove lines, and use the arrows to switch months. It always opens on the current month, and the red dot counts bills still waiting for an amount.
 - **Monthly template.** Fixed costs and salary are added on the 1st of each month. Water and electricity start blank so you can fill them in. Edit the template with the gear in the chat, or by tapping your avatar.
 - **Four sections.** On a phone, the bar at the bottom switches between **Today** (summary, add form and today's list, one compact line per entry), **Data**, **Card** and **Insights**. On a computer, Today stays on the left and a switch above the right side picks Data, Card or Insights.
