@@ -22,10 +22,11 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
   - New charges wait in **To check**. Nothing counts in your budget until you press its button, so you can verify each one first. **Add all** does them all at once.
   - Each charge says what pressing its button will do:
     - **Link**: you already typed the same amount within a day (for example "socks ฿115" for a SHOPEE ฿115 charge). The two are tied together and nothing is counted twice.
-    - **Update** a fixed cost: AIA, Netflix, iCloud, gg drive, claude and TRUE charges fill in that month's bill instead of adding a second one.
+    - **Update** a fixed cost: a charge whose shop name contains one of your Fixed & income bills (for example TRUEISERVICE PAY → "TrueiService Pay"), and AIA, Netflix, iCloud, gg drive, claude and TRUE charges, fill in that month's bill instead of adding a second one. Bills from Fixed & income are never linked just because the amount matches.
     - **Add**: a new entry, with the category from shop rules (7-11, Grab Food, Lotus… → Food; Shopee, Lazada, Uniqlo… → Shopping; anything else → Etc.).
+  - **Put in** lets you choose where a charge goes before you add it: daily spending (a new entry), one of your Fixed & income bills, or an entry already in Data with the same amount. A bill you pick is remembered for that shop.
   - **Edit** changes the name, category, baht amount and date. A charge in another currency (USD) waits for you to type the baht amount. The app remembers what you choose for a shop and suggests it next time.
-  - **Skip** keeps a charge out of Data. Tap any added charge to edit it again, **Take out of Data**, or delete it. Entries that came from the card show a small "card" tag in Data.
+  - **Skip** keeps a charge out of Data. **Redo** on an added charge takes it back out of Data and returns it to To check, so you can choose again. Tap an added charge to edit or delete it. Entries that came from the card show a small "card" tag in Data.
   - Emails the rules can't read are listed separately, so nothing is dropped silently.
   - Alerts forwarded from another inbox work too, as long as the forwarded text still shows CardX's address. Forwarding the same email twice adds it once.
   - Emails are checked when the app opens, when you open Card, when you come back to the app (at most every 2 minutes) and with **Check email**. Only charges from your first month in the app onward are fetched.

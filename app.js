@@ -1748,21 +1748,53 @@ const tplByName = (n) => (S.meta.template || []).find((t) => t.cat === "fixed" &
 const dayGap = (a, b) => Math.abs(new Date(a + "T00:00:00") - new Date(b + "T00:00:00")) / 864e5;
 const cardEntries = () => Object.entries(S.card || {}).filter(([, r]) => r.st !== "del");
 
+// entries typed by hand that this charge could be (same baht, a few days apart); bills from Fixed & income are not in here
+function cardNear(id, r, days) {
+  const amount = cardTHB(r); if (amount == null) return [];
+  const taken = new Set(cardEntries().filter(([k]) => k !== id).map(([, x]) => x.e).filter(Boolean));
+  return S.entries.filter((e) => !e.tplKey && !e.card && !taken.has(e.id) && e.cat !== "income" && e.cat !== "saving" && Math.abs((e.amount ?? NaN) - amount) < 0.005 && dayGap(e.date, r.d) <= days)
+    .sort((a, b) => dayGap(a.date, r.d) - dayGap(b.date, r.d));
+}
+// the daily-spending version of the charge: a new entry with a category
+function cardNew(r) {
+  if (r.c && r.c !== "fixed") return { kind: "new", cat: r.c, name: r.n || cardName(r.m) };
+  const learned = S.meta.cardMap?.[mkey(r.m)];
+  if (learned && learned.c !== "fixed") return { kind: "new", cat: learned.c, name: learned.n };
+  const rule = CARD_CATS.find(([re]) => re.test(r.m));
+  return { kind: "new", cat: r.c === "fixed" ? "fixed" : rule ? rule[1] : "other", name: r.n || cardName(r.m) };
+}
+// a Fixed & income bill whose name is in the shop name ("TrueiService Pay" in "TRUEISERVICE PAY")
+const tplInShop = (m) => (S.meta.template || []).filter((t) => t.cat === "fixed" && mkey(t.name).length >= 3).find((t) => ` ${mkey(m)} `.includes(` ${mkey(t.name)} `));
 // what adding this charge would do: link to an entry typed by hand, fill a fixed cost, or add a new entry
 function cardSuggest(id, r) {
-  const amount = cardTHB(r);
-  if (r.c) return r.c === "fixed" && tplByName(r.n) ? { kind: "fixed", name: tplByName(r.n).name } : { kind: "new", cat: r.c, name: r.n || cardName(r.m) };
-  if (amount != null && !r.nolink) {
-    const taken = new Set(cardEntries().filter(([k]) => k !== id).map(([, x]) => x.e).filter(Boolean));
-    const near = S.entries.find((e) => e.amount === amount && !e.card && !taken.has(e.id) && e.cat !== "income" && e.cat !== "saving" && dayGap(e.date, r.d) <= 1);
-    if (near) return { kind: "link", entry: near };
+  if (r.to) {                                                         // the user's own choice in "Put in"
+    if (r.to === "new") return cardNew(r);
+    if (r.to.startsWith("fixed:") && tplByName(r.to.slice(6))) return { kind: "fixed", name: tplByName(r.to.slice(6)).name };
+    if (r.to.startsWith("link:")) { const e = S.store.get(r.to.slice(5)); if (e) return { kind: "link", entry: e }; }
   }
+  if (r.c) return r.c === "fixed" && tplByName(r.n) ? { kind: "fixed", name: tplByName(r.n).name } : cardNew(r);
+  if (!r.nolink) { const near = cardNear(id, r, 1)[0]; if (near) return { kind: "link", entry: near }; }
+  const own = tplInShop(r.m);
+  if (own) return { kind: "fixed", name: own.name };
   const fx = CARD_FIXED.find(([re]) => re.test(r.m));
   if (fx && tplByName(fx[1])) return { kind: "fixed", name: tplByName(fx[1]).name };
   const learned = S.meta.cardMap?.[mkey(r.m)];
-  if (learned) return learned.c === "fixed" && tplByName(learned.n) ? { kind: "fixed", name: tplByName(learned.n).name } : { kind: "new", cat: learned.c, name: learned.n };
-  const rule = CARD_CATS.find(([re]) => re.test(r.m));
-  return { kind: "new", cat: rule ? rule[1] : "other", name: cardName(r.m) };
+  if (learned?.c === "fixed" && tplByName(learned.n)) return { kind: "fixed", name: tplByName(learned.n).name };
+  return cardNew(r);
+}
+const cardTo = (sg) => (sg.kind === "link" ? `link:${sg.entry.id}` : sg.kind === "fixed" ? `fixed:${sg.name}` : "new");
+// "Put in": daily spending, one of the Fixed & income bills, or an entry already in Data
+function cardToHTML(id, r) {
+  const sg = cardSuggest(id, r), cur = cardTo(sg), dl = cardNew(r);
+  const near = cardNear(id, r, 3);
+  if (sg.kind === "link" && !near.some((e) => e.id === sg.entry.id)) near.unshift(sg.entry);
+  const fixed = (S.meta.template || []).filter((t) => t.cat === "fixed");
+  const opt = (v, label) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(label)}</option>`;
+  return `<label class="cd-to"><span>Put in</span><select class="inp" data-cto>
+    <optgroup label="Daily spending">${opt("new", `New entry: ${CAT[dl.cat]?.label || "Etc."} · ${dl.name}`)}</optgroup>
+    ${fixed.length ? `<optgroup label="Fixed &amp; income">${fixed.map((t) => opt(`fixed:${t.name}`, `${t.name}${t.amount != null && t.amount !== "" ? ` · ${fmt(Number(t.amount))}` : ""}`)).join("")}</optgroup>` : ""}
+    ${near.length ? `<optgroup label="Already in Data">${near.map((e) => opt(`link:${e.id}`, `${e.name} · ${fmt(e.amount)} · ${fmtDate(e.date)}`)).join("")}</optgroup>` : ""}
+  </select></label>`;
 }
 const fixedEntry = (m, name) => S.entries.find((e) => monthOf(e.date) === m && e.tplKey === `fixed:${name.toLowerCase()}`);
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null));
@@ -1811,7 +1843,7 @@ async function cardSave(id, f) {
   const cur = sg.kind === "link" ? { c: sg.entry.cat, n: sg.entry.name } : sg.kind === "fixed" ? { c: "fixed", n: sg.name } : { c: sg.cat, n: sg.name };
   const n = f.n.value.trim() || cardName(r.m), c = f.c.value, a = parseAmount(f.a.value), d = f.d.value || r.d;
   const rec = { ...r, d };
-  if (n !== cur.n || c !== cur.c) { rec.n = n; rec.c = c; }
+  if (n !== cur.n || c !== cur.c) { rec.n = n; rec.c = c; delete rec.to; }
   if (Number.isFinite(a) && a > 0) { if (a !== (r.cur === "THB" ? r.a : null)) rec.thb = a; else delete rec.thb; }
   if (r.st === "added" && r.e && S.store.get(r.e)) await S.store.update(r.e, { name: n, cat: c, amount: cardTHB(rec), date: d });
   if (rec.c) { const map = { ...(S.meta.cardMap || {}), [mkey(r.m)]: { c, n } }; S.meta.cardMap = map; S.store.setMeta({ cardMap: map }).catch(() => {}); }
@@ -1912,14 +1944,15 @@ function cardItemHTML(id, r) {
   const form = S.cardEdit === id ? cardFormHTML(id, r) : "";
   if (r.st === "new") {
     const s = cardSugHTML(id, r);
-    return `<li class="cd-it todo" data-cid="${id}">${head}<div class="cd-sg">${s.text}</div>${form || `<div class="cd-act">
+    return `<li class="cd-it todo" data-cid="${id}">${head}<div class="cd-sg">${s.text}</div>${form || `${cardTHB(r) != null ? cardToHTML(id, r) : ""}<div class="cd-act">
       <button class="btn btn-add sm" type="button" data-cact="ok">${s.btn}</button>
       <button class="btn btn-ghost sm" type="button" data-cact="edit">Edit</button>
       <button class="btn btn-ghost sm" type="button" data-cact="skip">Skip</button></div>`}</li>`;
   }
   const e = r.e ? S.store.get(r.e) : null;
   const tag = r.st === "skip" ? `<span class="cd-tag skip">Skipped</span>` : e ? `<span class="cd-tag ok"><i class="cd-dot" style="background:${CAT[e.cat]?.chip}"></i>${esc(e.name)}</span>` : `<span class="cd-tag ok">Added</span>`;
-  const act = r.st === "skip" && !form ? `<div class="cd-act"><button class="btn btn-ghost sm" type="button" data-cact="unskip">Back to To check</button></div>` : "";
+  const act = form ? "" : r.st === "skip" ? `<div class="cd-act"><button class="btn btn-ghost sm" type="button" data-cact="unskip">Back to To check</button></div>`
+    : `<div class="cd-act"><button class="btn btn-ghost sm" type="button" data-cact="undo" aria-label="Redo ${esc(r.m)}: take it out of Data and choose again">Redo</button></div>`;
   return `<li class="cd-it done" data-cid="${id}"><button type="button" class="cd-open" data-cact="edit" aria-label="Edit ${esc(r.m)} ${fmtDate(r.d)}">${head}<div class="cd-sg">${tag}</div></button>${form}${act}</li>`;
 }
 function renderCard() {
@@ -1984,7 +2017,7 @@ function wireCard() {
     else if (act === "close") { S.cardEdit = null; renderCard(); }
     else if (act === "skip") { await S.store.writeCard({ [id]: { ...r, st: "skip" } }); toast("Skipped: not added to Data", "Undo", () => S.store.writeCard({ [id]: { ...r, st: "new" } })); }
     else if (act === "unskip") await S.store.writeCard({ [id]: { ...r, st: "new" } });
-    else if (act === "undo") { S.cardEdit = null; await cardUndo(id); toast("Taken out of Data, back in To check"); }
+    else if (act === "undo") { S.cardEdit = null; await cardUndo(id); toast("Back in To check: choose where it goes"); }
     else if (act === "del") {
       if (r.st === "added") await cardUndo(id);
       S.cardEdit = null;
@@ -1992,6 +2025,15 @@ function wireCard() {
       await S.store.writeCard({ [id]: { st: "del", t: r.t || Date.now() } });
       toast("Charge deleted");
     }
+  });
+  $("#cdBody").addEventListener("change", async (ev) => {
+    const sel = ev.target.closest("[data-cto]"); if (!sel) return;
+    const id = sel.closest("[data-cid]")?.dataset.cid, r = S.card[id]; if (!r) return;
+    const to = sel.value, { n, c, nolink, ...rest } = r;
+    // remember a bill choice for this shop, so its next charge goes there too
+    if (to.startsWith("fixed:")) { const map = { ...(S.meta.cardMap || {}), [mkey(r.m)]: { c: "fixed", n: to.slice(6) } }; S.meta.cardMap = map; S.store.setMeta({ cardMap: map }).catch(() => {}); }
+    else if (to === "new" && S.meta.cardMap?.[mkey(r.m)]?.c === "fixed") { const map = { ...S.meta.cardMap }; delete map[mkey(r.m)]; S.meta.cardMap = map; S.store.setMeta({ cardMap: map }).catch(() => {}); }
+    await S.store.writeCard({ [id]: clean({ ...(to === "new" ? r : rest), to }) });
   });
   $("#cdBody").addEventListener("submit", (ev) => { const f = ev.target.closest("[data-cform]"); if (!f) return; ev.preventDefault(); cardSave(f.dataset.cform, f); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pullCard(); });
