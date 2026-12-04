@@ -684,6 +684,15 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .cd-a { font-family: var(--f-head); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cd-sg { margin: 2px 0 0 56px; font-size: .8rem; color: var(--ink-2); }
 .cd-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); margin-right: 5px; vertical-align: 0; }
+.cd-it.done { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 2px; }
+.cd-it.done .cd-open { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: baseline; padding: 2px 0; }
+.cd-it.done .cd-form { grid-column: 1 / -1; margin-left: 52px; }
+.cd-mt { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.cd-mt .cd-m { flex: 0 1 auto; min-width: 0; font-size: .92rem; }
+.cd-mt .cd-tag { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: .78rem; color: var(--ink-2); }
+.cd-redo { font: inherit; font-size: .75rem; font-weight: 700; min-height: 28px; padding: 0 10px; border: 2px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); cursor: pointer; }
+.cd-redo:hover { background: #fff8d6; }
+.cd-redo:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .cd-tag.skip { color: var(--ink-3); font-style: italic; }
 .cd-act { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 56px; }
 .cd-to { display: flex; align-items: center; gap: 8px; margin: 8px 0 0 56px; font-size: .8rem; font-weight: 700; }
@@ -691,6 +700,6 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .cd-form { margin-left: 56px; grid-template-columns: 1fr 1fr; }
 .cd-form .cd-act { grid-column: 1 / -1; margin-left: 0; }
 .cd-del { color: var(--red-d); margin-left: auto; }
-@media (max-width: 480px) { .cd-sg, .cd-act, .cd-to { margin-left: 0; } .cd-form { margin-left: 0; grid-template-columns: 1fr; } }
+@media (max-width: 480px) { .cd-sg, .cd-act, .cd-to { margin-left: 0; } .cd-form, .cd-it.done .cd-form { margin-left: 0; grid-template-columns: 1fr; } }
 .dt .cardmark { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 6px; background: var(--soft); border: 1px solid #cfcbbd; font-size: .68rem; font-weight: 600; color: var(--ink-2); vertical-align: 1px; }
 .cd-a small { display: block; text-align: right; font-family: var(--f-body); font-weight: 500; font-size: .7rem; color: var(--ink-3); }

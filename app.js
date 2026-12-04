@@ -1950,10 +1950,13 @@ function cardItemHTML(id, r) {
       <button class="btn btn-ghost sm" type="button" data-cact="skip">Skip</button></div>`}</li>`;
   }
   const e = r.e ? S.store.get(r.e) : null;
-  const tag = r.st === "skip" ? `<span class="cd-tag skip">Skipped</span>` : e ? `<span class="cd-tag ok"><i class="cd-dot" style="background:${CAT[e.cat]?.chip}"></i>${esc(e.name)}</span>` : `<span class="cd-tag ok">Added</span>`;
-  const act = form ? "" : r.st === "skip" ? `<div class="cd-act"><button class="btn btn-ghost sm" type="button" data-cact="unskip">Back to To check</button></div>`
-    : `<div class="cd-act"><button class="btn btn-ghost sm" type="button" data-cact="undo" aria-label="Redo ${esc(r.m)}: take it out of Data and choose again">Redo</button></div>`;
-  return `<li class="cd-it done" data-cid="${id}"><button type="button" class="cd-open" data-cact="edit" aria-label="Edit ${esc(r.m)} ${fmtDate(r.d)}">${head}<div class="cd-sg">${tag}</div></button>${form}${act}</li>`;
+  const tag = r.st === "skip" ? `<span class="cd-tag skip">Skipped</span>` : e ? `<span class="cd-tag ok"><i class="cd-dot" style="background:${CAT[e.cat]?.chip}" title="${CAT[e.cat]?.label || ""}"></i>${mkey(e.name) === mkey(r.m) ? `<span class="sr-only">${CAT[e.cat]?.label || ""}</span>` : esc(e.name)}</span>` : `<span class="cd-tag ok">Added</span>`;
+  const amt = r.cur === "THB" ? fmt(r.a) : cardTHB(r) != null ? fmt(cardTHB(r)) : `${r.a.toFixed(2)} ${esc(r.cur)}`;
+  // one line: date · shop · where it went · amount, then Redo (or Back for a skipped one)
+  const btn = r.st === "skip" ? `<button class="cd-redo" type="button" data-cact="unskip" aria-label="Put ${esc(r.m)} back in To check">Back</button>`
+    : `<button class="cd-redo" type="button" data-cact="undo" aria-label="Redo ${esc(r.m)}: take it out of Data and choose again">Redo</button>`;
+  return `<li class="cd-it done${form ? " open" : ""}" data-cid="${id}"><button type="button" class="cd-open" data-cact="edit" aria-label="Edit ${esc(r.m)} ${fmtDate(r.d)}">
+    <span class="cd-d">${fmtDate(r.d).replace(/^\S+ /, "")}</span><span class="cd-mt"><b class="cd-m">${esc(r.m)}</b>${tag}</span><span class="cd-a">${amt}</span></button>${form ? "" : btn}${form}</li>`;
 }
 function renderCard() {
   const all = cardEntries();
