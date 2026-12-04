@@ -9,8 +9,9 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 - **Phone first.** The yellow box shows what you can still spend today. Add an entry in two taps: a category, then the amount. Names you use often come back as one-tap buttons, and amounts accept sums like `45+30`.
 - **Fixed & income chat.** The round yellow button holds rent, bills, salary and savings, shown as chat bubbles. Tap a number to change it, add or remove lines, and use the arrows to switch months. It always opens on the current month, and the red dot counts bills still waiting for an amount.
 - **Monthly template.** Fixed costs and salary are added on the 1st of each month. Water and electricity start blank so you can fill them in. Edit the template with the gear in the chat, or by tapping your avatar.
-- **Four sections.** On a phone, the bar at the bottom switches between **Today** (summary, add form and today's list), **Month**, **Data** and **Insights**. On a computer, Today stays on the left and a switch above the right side picks Month, Data or Insights.
+- **Four sections.** On a phone, the bar at the bottom switches between **Today** (summary, add form and today's list, one compact line per entry), **Month**, **Data** and **Insights**. On a computer, Today stays on the left and a switch above the right side picks Month, Data or Insights.
 - **Data table.** Every entry in one table: Date, Name, Category and Amount.
+  - Each day has its own colour: red, blue and yellow tints in turn, with a strip of the full colour on the left. A day keeps its colour however you sort. When sorted by date, the date shows only on a day's first row.
   - Tap a column title to sort, tap again to reverse.
   - Filter by name, category, "Blank only" (bills still to fill in) and time range: the month in the top bar, the last 3 months, that year, or all time.
   - The line above the table totals what you see: rows, spent, income, fixed and saving.
@@ -22,13 +23,20 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
   - Categories against last month, a weekday profile, 6-month history and top items.
   - A deep dive: chance of finishing the month above zero, expected month-end balance with a 90% range, mean and standard deviation per day, a histogram, outlier days, a 60-day band and a 6-month calendar heatmap.
 - **Fix mistakes.** Tap any entry to edit it; while editing there is also a Delete button. × deletes it with an undo. A negative amount in Etc. (`-50`) puts money back to correct what's left.
+- **Sync status.** The pill next to Today says where your entries are: *All synced*, *Saving*, *Offline* (saved on the phone, sent when you're back online), *Not saved*, or *Device only* in Try it now mode. Each added or edited row gets a small sticker until the server confirms it.
+- **Opening screen.** The app never opens to a blank page. If starting takes more than 8 seconds it says where it stopped and offers **Try again** and **Reload fresh copy** (which fetches the newest app files and keeps your data).
+- **Settings tools.**
+  - **Check my data** shows how many months and entries the server holds for your account.
+  - **Move entries from the old database again** (shown after Check my data) copies anything still in the old Firestore database across. It skips what's already there.
+  - **Add missing template items to this month** adds bills from the template that this month doesn't have yet.
+  - **Copy them into my account** appears when this device still has entries typed in Try it now mode, and copies them in. It skips duplicates.
 - **Landing page.** First-time visitors see an animated page explaining the app. Anyone who has already used the app on that device goes straight in. To preview the landing page yourself, open `?tour`, for example <https://0xtrvkc.github.io/jote-pap/?tour>.
 
 ## How the numbers work
 
 - **Spendable for the month** = income − fixed costs − saving.
 - **Today's budget** = (spendable − spending before today) ÷ days left, including today. It is set at the start of the day and does not shrink as you spend today. **From tomorrow** = what is left after today ÷ the days after today (the same number as Safe / day in Insights).
-- **Left today** = daily budget − spent today.
+- **Left today** = today's budget − spent today.
 - **Spending** means Food, Shopping and Etc.
 
 ## Storage
@@ -163,5 +171,8 @@ Every file is plain text you can edit right on GitHub with the pencil button:
 | `app.js` | how it works and does the math |
 | `landing.css`, `landing.js` | the welcome page for new visitors (its text is in `index.html`, under LANDING) |
 | `config.js` | your Firebase keys |
+| `sw.js` | lets the app open offline (the files are fetched fresh when online) |
+| `database.rules.json` | a copy of the Realtime Database rules, without an email (the real rules live in Firebase, Step 9) |
+| `docs/ux-audit.md` | the accessibility and design audit: what was checked, what was wrong and what changed |
 
 After you change a file, wait 2 minutes, then open the app twice (the first time it downloads the new version).
