@@ -1006,7 +1006,7 @@ function drawBullet({ pool, spend, pace, proj, elapsed, dim }) {
 }
 
 function drawDaily(el, daily, plan, m, elapsed) {
-  const w = Math.max(280, el.clientWidth || 600), h = 190;
+  const w = Math.max(280, el.clientWidth || 600), h = 150;
   const pad = { t: 10, r: 6, b: 20, l: 40 };
   const max = niceMax(Math.max(plan * 1.2, ...daily));
   const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
@@ -1079,7 +1079,7 @@ function drawDow(m) {
   const avg = sum.map((v, i) => (cnt[i] ? v / cnt[i] : 0));
   const days = cnt.reduce((a, b) => a + b, 0);
   $("#dkDowMeta").textContent = `avg per day · ${days} days`;
-  const w = Math.max(240, el.clientWidth || 360), h = 150, pad = { t: 10, r: 4, b: 20, l: 40 };
+  const w = Math.max(240, el.clientWidth || 360), h = 120, pad = { t: 8, r: 4, b: 18, l: 36 };
   const max = niceMax(Math.max(...avg)), iw = w - pad.l - pad.r, ih = h - pad.t - pad.b, bw = iw / 7, bar = Math.min(28, bw - 8);
   const top = avg.indexOf(Math.max(...avg));
   let s = yGrid(w, h, pad, max, 3);
@@ -1120,7 +1120,9 @@ function drawStats(st, daily, plan, elapsed, tx) {
 }
 
 function drawMonths(m) {
-  const months = Array.from({ length: 6 }, (_, i) => addMonths(m, -i));
+  // up to 6 months, not before the first month that has data
+  const first = S.entries.reduce((a, e) => (e.date && e.date < a ? e.date : a), `${m}-99`).slice(0, 7);
+  const months = Array.from({ length: 6 }, (_, i) => addMonths(m, -i)).filter((mm, i) => i === 0 || mm >= first);
   const vals = months.map((mm) => ({ mm, ...monthStats(mm) }));
   const maxSpend = Math.max(1, ...vals.map((v) => v.spend));
   $("#dkMonths").innerHTML = `<thead><tr><th>Month</th><th>Income</th><th>Fixed</th><th>Spend</th><th>Saved</th><th>Net</th></tr></thead><tbody>${
@@ -1215,7 +1217,7 @@ function renderDeep(m, ctx) {
 // Month-end forecast: actual balance so far, then expected path with 1σ and 2σ cones.
 function drawCone({ pool, dim, elapsed, isCur, daily }, { mu, sd, n }) {
   const el = $("#chCone");
-  const w = Math.max(280, el.clientWidth || 600), h = 210, pad = { t: 12, r: 10, b: 22, l: 48 };
+  const w = Math.max(280, el.clientWidth || 600), h = 160, pad = { t: 10, r: 8, b: 20, l: 44 };
   const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
   const bal = [pool]; daily.forEach((v, i) => bal.push(bal[i] - v));      // bal[d] = after day d
   const live = isCur && n >= 3;
@@ -1256,7 +1258,7 @@ function drawBand(H, m) {
   const D = H.slice(-60), vals = D.map((d) => d.v), N = D.length;
   if (N < 3) { el.innerHTML = `<p class="dk-empty">Needs at least 3 days of history.</p>`; return; }
   const roll = D.map((_, i) => { const a = vals.slice(Math.max(0, i - 13), i + 1); const mu = mean(a), sd = sdev(a); return { mu, lo: Math.max(0, mu - 2 * sd), hi: mu + 2 * sd }; });
-  const w = Math.max(280, el.clientWidth || 600), h = 180, pad = { t: 10, r: 8, b: 22, l: 44 };
+  const w = Math.max(280, el.clientWidth || 600), h = 150, pad = { t: 8, r: 8, b: 20, l: 40 };
   const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b;
   const max = niceMax(Math.max(...vals, ...roll.map((r) => r.hi)));
   const x = (i) => pad.l + (N === 1 ? iw / 2 : (i / (N - 1)) * iw), y = (v) => pad.t + ih - (v / max) * ih;
@@ -1282,7 +1284,7 @@ function drawHist(vals, mu, sd) {
   if (vals.length < 3) { el.innerHTML = `<p class="dk-empty">Needs at least 3 days of history.</p>`; return; }
   const maxV = Math.max(...vals), step = niceMax(maxV / 8) || 1, bins = Math.max(1, Math.ceil((maxV + 0.01) / step));
   const cnt = Array(bins).fill(0); vals.forEach((v) => cnt[Math.min(bins - 1, Math.floor(v / step))]++);
-  const w = Math.max(240, el.clientWidth || 360), h = 170, pad = { t: 10, r: 6, b: 22, l: 30 };
+  const w = Math.max(240, el.clientWidth || 360), h = 130, pad = { t: 8, r: 6, b: 20, l: 28 };
   const iw = w - pad.l - pad.r, ih = h - pad.t - pad.b, xmax = bins * step;
   const x = (v) => pad.l + (v / xmax) * iw, cmax = Math.max(...cnt), y = (c) => pad.t + ih - (c / cmax) * ih;
   let s = "";
@@ -1319,7 +1321,9 @@ function drawTickets(m) {
 function drawHeat(m) {
   const el = $("#chHeat");
   const t = todayKey(), end = m < monthOf(t) ? `${m}-${pad(daysIn(m))}` : t;
-  const start0 = `${addMonths(m, -5)}-01`;
+  // from the first month with spending (at most 6 months back), so there are no empty months on the left
+  const firstMo = S.entries.filter((e) => e.date && SPEND.has(e.cat)).reduce((a, e) => (e.date < a ? e.date : a), end).slice(0, 7);
+  const start0 = `${[addMonths(m, -5), firstMo].sort()[1]}-01`;
   const sd = new Date(start0 + "T00:00:00"); sd.setDate(sd.getDate() - ((sd.getDay() + 6) % 7));   // back to Monday
   const D = dailyWindow(dayKey(sd), end);
   const nz = D.filter((d) => d.v > 0 && d.k >= start0).map((d) => d.v);

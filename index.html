@@ -304,95 +304,84 @@
           <button class="tab" data-tab="insights" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Insights</span></button>
         </nav>
         <section class="pane desk" data-pane="insights" aria-label="Insights">
-          <div class="dk-head">
+          <div class="dk-head c12">
             <span class="dk-title">DESK</span>
             <span class="dk-meta" id="dkMeta"></span>
             <span class="dk-badge" id="dkBadge"></span>
           </div>
-          <div class="dk-tiles" id="dkTiles"></div>
+          <div class="dk-tiles c12" id="dkTiles"></div>
 
-          <div class="dk-panel">
+          <div class="dk-panel c12 dk-burn">
             <div class="dk-h"><span>Budget burn</span><span class="dk-sub" id="dkBurnMeta"></span></div>
             <div class="chart" id="dkBullet"></div>
           </div>
 
-          <div class="dk-panel chart-card">
+          <div class="dk-panel c8 chart-card">
             <div class="dk-h"><span>Daily spend</span>
               <span class="dk-leg"><i class="sw" style="background:#1f5bff"></i>in plan <i class="sw" style="background:#ff3b3b"></i>over <i class="ln ink dash"></i>plan <i class="ln am"></i>7d avg</span></div>
             <div class="chart" id="chDaily"></div>
             <div class="dk-foot">tap a day to open its ledger</div>
           </div>
-
-          <div class="dk-grid">
-            <div class="dk-panel">
-              <div class="dk-h"><span>Categories</span><span class="dk-sub">vs last month, same day</span></div>
-              <table class="dk-t" id="dkCats"></table>
-            </div>
-            <div class="dk-panel">
-              <div class="dk-h"><span id="dayTitle">Today</span><span class="dk-sub" id="dayTotal"></span></div>
-              <ul class="list dk-list" id="listDay"></ul>
-              <button type="button" class="dk-btn" id="btnDayToday" hidden>Back to today</button>
-            </div>
+          <div class="dk-panel c4">
+            <div class="dk-h"><span>Categories</span><span class="dk-sub">vs last month, same day</span></div>
+            <table class="dk-t" id="dkCats"></table>
           </div>
 
-          <div class="dk-grid">
-            <div class="dk-panel chart-card">
-              <div class="dk-h"><span>Weekday profile</span><span class="dk-sub" id="dkDowMeta"></span></div>
-              <div class="chart" id="chDow"></div>
-            </div>
-            <div class="dk-panel">
-              <div class="dk-h"><span>Stats</span><span class="dk-sub">this month</span></div>
-              <table class="dk-t dk-kv" id="dkStats"></table>
-            </div>
+          <div class="dk-panel c4 chart-card">
+            <div class="dk-h"><span>Weekday profile</span><span class="dk-sub" id="dkDowMeta"></span></div>
+            <div class="chart" id="chDow"></div>
+          </div>
+          <div class="dk-panel c4">
+            <div class="dk-h"><span>Stats</span><span class="dk-sub">this month</span></div>
+            <table class="dk-t dk-kv" id="dkStats"></table>
+          </div>
+          <div class="dk-panel c4">
+            <div class="dk-h"><span id="dayTitle">Today</span><span class="dk-sub" id="dayTotal"></span></div>
+            <ul class="list dk-list" id="listDay"></ul>
+            <button type="button" class="dk-btn" id="btnDayToday" hidden>Back to today</button>
           </div>
 
-          <div class="dk-grid">
-            <div class="dk-panel">
-              <div class="dk-h"><span>6 months</span><span class="dk-sub">THB</span></div>
-              <table class="dk-t" id="dkMonths"></table>
-            </div>
-            <div class="dk-panel">
-              <div class="dk-h"><span>Top items</span><span class="dk-sub">this month</span></div>
-              <table class="dk-t" id="topItems"></table>
-            </div>
+          <div class="dk-panel c6">
+            <div class="dk-h"><span>6 months</span><span class="dk-sub">THB</span></div>
+            <table class="dk-t" id="dkMonths"></table>
+          </div>
+          <div class="dk-panel c6">
+            <div class="dk-h"><span>Top items</span><span class="dk-sub">this month</span></div>
+            <table class="dk-t" id="topItems"></table>
           </div>
 
-          <div class="dk-head dk-head2">
+          <div class="dk-head dk-head2 c12">
             <span class="dk-title">DEEP DIVE</span>
             <span class="dk-meta" id="dpMeta"></span>
           </div>
-          <div class="dk-tiles dp-tiles" id="dpTiles"></div>
+          <div class="dk-tiles dp-tiles c12" id="dpTiles"></div>
 
-          <div class="dk-panel chart-card">
+          <div class="dk-panel c6 chart-card">
             <div class="dk-h"><span>Month-end forecast</span>
               <span class="dk-leg"><i class="ln ink"></i>balance <i class="sw" style="background:#9db4ff"></i>1σ <i class="sw" style="background:#cfdcff"></i>2σ <i class="ln rd"></i>zero</span></div>
             <div class="chart" id="chCone"></div>
             <div class="dk-foot">Shaded cone: where your money is likely to be each day, from your average and spread of daily spending.</div>
           </div>
-
-          <div class="dk-panel chart-card">
+          <div class="dk-panel c6 chart-card">
             <div class="dk-h"><span>Volatility band</span>
               <span class="dk-leg"><i class="dotk" style="background:#1f5bff"></i>day <i class="dotk" style="background:#e5242b"></i>outlier <i class="ln am"></i>14d mean <i class="sw" style="background:#fff1b8"></i>±2σ</span></div>
             <div class="chart" id="chBand"></div>
           </div>
 
-          <div class="dk-grid">
-            <div class="dk-panel chart-card">
-              <div class="dk-h"><span>Daily spend distribution</span><span class="dk-sub">days per band · yellow = μ ± 1σ</span></div>
-              <div class="chart" id="chHist"></div>
-            </div>
-            <div class="dk-panel">
-              <div class="dk-h"><span>Ticket sizes</span><span class="dk-sub">this month</span></div>
-              <table class="dk-t" id="dpTickets"></table>
-            </div>
+          <div class="dk-panel c4 chart-card">
+            <div class="dk-h"><span>Daily spend distribution</span><span class="dk-sub">days per band · yellow = μ ± 1σ</span></div>
+            <div class="chart" id="chHist"></div>
           </div>
-
-          <div class="dk-panel chart-card">
+          <div class="dk-panel c4">
+            <div class="dk-h"><span>Ticket sizes</span><span class="dk-sub">this month</span></div>
+            <table class="dk-t" id="dpTickets"></table>
+          </div>
+          <div class="dk-panel c4 chart-card">
             <div class="dk-h"><span>Spending calendar</span><span class="dk-leg heat-leg" id="dpHeatLeg"></span></div>
             <div class="chart" id="chHeat"></div>
           </div>
 
-          <div class="dk-panel">
+          <div class="dk-panel c12">
             <div class="dk-h"><span>Category risk</span><span class="dk-sub">swing share = how much of your day-to-day ups and downs comes from it</span></div>
             <table class="dk-t" id="dpRisk"></table>
           </div>
