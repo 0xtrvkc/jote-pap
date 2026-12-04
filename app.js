@@ -1820,11 +1820,15 @@ async function cardSave(id, f) {
   toast("Saved");
 }
 
+const CARD_SCRIPT_V = 2;   // VERSION in card/Code.gs
 let cardPulling = null;
 async function pullCard(force) {
   const h = S.meta.cardHook;
   if (!h?.url || !S.store || cardPulling) return cardPulling;
-  if (S.store.cloud && !S.store.cardLive) return;                    // wait for the saved charges, or old ones come back
+  if (S.store.cloud && !S.store.cardLive) {                           // wait for the saved charges, or old ones come back
+    if (force) { S.cardErr = true; S.cardState = "Still loading your saved charges from the database. Try again in a moment."; paintCardState(); }
+    return;
+  }
   if (!force && Date.now() - (S.cardPulled || 0) < 120000) return;
   S.cardPulled = Date.now();
   const from = new Date(`${S.meta.startMonth || monthOf(todayKey())}-01T00:00:00`).getTime();
@@ -1850,8 +1854,14 @@ async function pullCard(force) {
       const n = Object.keys(add).length;
       if (n) await S.store.writeCard(add);
       if (last > (S.meta.cardSince || 0)) { S.meta.cardSince = last; S.store.setMeta({ cardSince: last }).catch(() => {}); }
-      S.cardState = n ? `${n} new charge${n > 1 ? "s" : ""}` : `Up to date · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
-      S.cardErr = false;
+      const at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      const got = (j.items || []).length;
+      S.cardErr = !j.v || j.v < CARD_SCRIPT_V;
+      S.cardState = S.cardErr
+        ? "The app is talking to an old copy of the script. In Apps Script: paste the new Code.gs, Save, then Deploy > Manage deployments > pencil > Version: New version > Deploy. (Deploy > New deployment makes a new URL instead: paste that URL into Connect.)"
+        : n ? `${n} new charge${n > 1 ? "s" : ""} · ${at}`
+        : got ? `Up to date · ${got} card email${got > 1 ? "s" : ""} found, all already here · ${at}`
+        : `Up to date · no card emails since ${fmtDate(dayKey(new Date(since)))} · ${at}`;
     } catch (err) {
       console.error(err);
       S.cardErr = true;

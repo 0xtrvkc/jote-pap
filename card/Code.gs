@@ -18,6 +18,7 @@
 // forwarded text ("From: CardX Support <support@cardx.co.th>"). Add more subjects here for other alert types.
 var SUBJECTS = ['"แจ้งการทำรายการผ่านบัตร"'];
 var MAX = 300;
+var VERSION = 2;   // the app warns when the deployed script is older than it expects
 
 function doGet(e) {
   var p = (e && e.parameter) || {};
@@ -27,9 +28,10 @@ function doGet(e) {
   var since = Number(p.since) || Date.now() - 60 * 864e5;        // default: last 60 days
   var days = Math.max(1, Math.ceil((Date.now() - since) / 864e5) + 1);
   var q = 'subject:(' + SUBJECTS.join(' OR ') + ') newer_than:' + days + 'd';
-  var items = [];
+  var items = [], seen = 0;
   GmailApp.search(q, 0, 100).forEach(function (th) {
     th.getMessages().forEach(function (m) {
+      seen++;
       var t = m.getDate().getTime();
       if (t < since || items.length >= MAX) return;
       var body = m.getPlainBody();
@@ -37,7 +39,7 @@ function doGet(e) {
       items.push({ id: m.getId(), t: t, from: m.getFrom(), subject: m.getSubject(), body: body.slice(0, 2000) });
     });
   });
-  return out({ ok: true, items: items });
+  return out({ ok: true, v: VERSION, seen: seen, items: items });
 }
 
 function out(o) {
