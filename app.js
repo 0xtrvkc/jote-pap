@@ -1836,10 +1836,15 @@ async function pullCard(force) {
       const j = await res.json();
       if (!j.ok) throw new Error(j.error === "bad-key" ? "The key doesn't match KEY in the script's settings." : j.error || "No answer");
       const add = {}; let last = S.meta.cardSince || 0;
+      // the same charge twice (an email forwarded again): same shop, amount, day and credit left
+      const sig = (r) => [r.m, r.a, r.cur, r.d, r.lim].join("|");
+      const seen = new Set(Object.values(S.card).filter((r) => r.m).map(sig));
       for (const it of j.items || []) {
         last = Math.max(last, it.t);
         if (S.card[it.id]) continue;
         const p = parseCardMail(it.body, it.t);
+        if (p && seen.has(sig(p))) continue;
+        if (p) seen.add(sig(p));
         add[it.id] = p ? { ...p, t: it.t, st: "new" } : { st: "bad", t: it.t, d: dayKey(new Date(it.t)), s: String(it.subject || "").slice(0, 120), b: String(it.body || "").replace(/\s+/g, " ").slice(0, 300) };
       }
       const n = Object.keys(add).length;

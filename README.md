@@ -27,6 +27,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
   - **Edit** changes the name, category, baht amount and date. A charge in another currency (USD) waits for you to type the baht amount. The app remembers what you choose for a shop and suggests it next time.
   - **Skip** keeps a charge out of Data. Tap any added charge to edit it again, **Take out of Data**, or delete it. Entries that came from the card show a small "card" tag in Data.
   - Emails the rules can't read are listed separately, so nothing is dropped silently.
+  - Alerts forwarded from another inbox work too, as long as the forwarded text still shows CardX's address. Forwarding the same email twice adds it once.
   - Emails are checked when the app opens, when you open Card, when you come back to the app (at most every 2 minutes) and with **Check email**. Only charges from your first month in the app onward are fetched.
 - **Insights desk.** On a computer it is the right side's default view; on a phone it is the Insights tab. It covers:
   - Pace, burn rate, month-end projection and runway.

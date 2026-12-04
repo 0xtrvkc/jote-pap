@@ -14,7 +14,8 @@
  *  5. Copy the Web app URL. In Jote Pap: Card > Connect, paste the URL and the key.
  */
 
-// Only emails from CardX whose subject starts like the purchase alert. Add more subjects here for other alert types.
+// Emails whose subject is the CardX purchase alert, sent by CardX, or forwarded to you with CardX's address in the
+// forwarded text ("From: CardX Support <support@cardx.co.th>"). Add more subjects here for other alert types.
 var SUBJECTS = ['"แจ้งการทำรายการผ่านบัตร"'];
 var MAX = 300;
 
@@ -25,13 +26,15 @@ function doGet(e) {
 
   var since = Number(p.since) || Date.now() - 60 * 864e5;        // default: last 60 days
   var days = Math.max(1, Math.ceil((Date.now() - since) / 864e5) + 1);
-  var q = 'from:cardx.co.th subject:(' + SUBJECTS.join(' OR ') + ') newer_than:' + days + 'd';
+  var q = 'subject:(' + SUBJECTS.join(' OR ') + ') newer_than:' + days + 'd';
   var items = [];
   GmailApp.search(q, 0, 100).forEach(function (th) {
     th.getMessages().forEach(function (m) {
       var t = m.getDate().getTime();
       if (t < since || items.length >= MAX) return;
-      items.push({ id: m.getId(), t: t, from: m.getFrom(), subject: m.getSubject(), body: m.getPlainBody().slice(0, 1200) });
+      var body = m.getPlainBody();
+      if (!/cardx\.co\.th/i.test(m.getFrom()) && !/cardx\.co\.th/i.test(body)) return;   // not from CardX, not a forward of one
+      items.push({ id: m.getId(), t: t, from: m.getFrom(), subject: m.getSubject(), body: body.slice(0, 2000) });
     });
   });
   return out({ ok: true, items: items });
