@@ -27,6 +27,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
   - **Put in** lets you choose where a charge goes before you add it: daily spending (a new entry), one of your Fixed & income bills, or an entry already in Data with the same amount. A bill you pick is remembered for that shop.
   - **Edit** changes the name, category, baht amount and date. A charge in another currency (USD) waits for you to type the baht amount. The app remembers what you choose for a shop and suggests it next time.
   - **Skip** keeps a charge out of Data. **Redo** on an added charge takes it back out of Data and returns it to To check, so you can choose again. Tap an added charge to edit or delete it. Entries that came from the card show a small "card" tag in Data.
+  - **Split** is for one payment that covers several things (at 7-11: noodles ฿50 Food + razor ฿80 Shopping). Type each part with its own name, category and amount. A part left without an amount gets what is left. Each part becomes its own entry in Data, tied to the one charge. Tap the charge to change the parts, or press Redo to take them all out.
   - Emails the rules can't read are listed separately, so nothing is dropped silently.
   - Alerts forwarded from another inbox work too, as long as the forwarded text still shows CardX's address. Forwarding the same email twice adds it once.
   - Emails are checked when the app opens, when you open Card, when you come back to the app (at most every 2 minutes) and with **Check email**. Only charges from your first month in the app onward are fetched.

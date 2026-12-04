@@ -614,7 +614,11 @@ function cardOwed() {
 function renderSummary() {
   const s = todayStats();
   const owed = cardOwed() || 0;
+  // charges still in To check are already in the card owed but not in Data yet: count them as spent here too,
+  // so pressing their button later changes neither number
+  const wait = owed ? balParts().waiting : 0;
   const per = (left, d) => d > 0 ? left / d : left;
+  s.budget -= wait / s.daysLeft; s.monthLeft -= wait;          // after card bill
   const budget = s.budget + owed / s.daysLeft;
   const leftToday = budget - s.spentToday, monthLeft = s.monthLeft + owed;
   const lt = $("#sLeftToday");
@@ -1831,12 +1835,77 @@ async function cardAccept(id, quiet) {
 // take a charge back out of Data: remove what it added, or restore the bill it filled in
 async function cardUndo(id) {
   const r = S.card[id]; if (!r) return;
+  for (const x of r.es || []) if (S.store.get(x)) await S.store.remove(x);   // the parts of a split charge
   if (r.e && S.store.get(r.e)) {
     if (r.made) await S.store.remove(r.e);
     else await S.store.update(r.e, { card: null, ...(r.prev !== undefined ? { amount: r.prev === "blank" ? null : r.prev } : {}) });
   }
-  const { e, made, prev, ...rest } = r;
+  const { e, made, prev, es, ...rest } = r;
   await S.store.writeCard({ [id]: { ...rest, st: "new" } });
+}
+const paintSplit = (id) => { const f = $(`[data-csplit="${id}"]`); if (f) cardSplitPaint(f); };
+// one card payment, several things (7-11: noodles = Food, razor = Shopping): one entry per part, all tied to the charge
+const cardParts = (r) => (r.es || []).map((x) => S.store.get(x)).filter(Boolean);
+function cardSplitHTML(id, r) {
+  const total = cardTHB(r), sg = cardSuggest(id, r);
+  const have = cardParts(r);
+  const rows = have.length ? have.map((e) => ({ n: e.name, c: e.cat, a: e.amount }))
+    : [{ n: sg.kind === "link" ? sg.entry.name : sg.name, c: sg.kind === "link" ? sg.entry.cat : sg.kind === "fixed" ? "fixed" : sg.cat, a: "" }, { n: "", c: "shopping", a: "" }];
+  return `<form class="cd-split" data-csplit="${id}" data-total="${total}">
+    <p class="cd-sp-h">Split ${fmt(total)} into parts</p>
+    <div class="cd-sp-rows">${rows.map((x, i) => cardSplitRow(x, i)).join("")}</div>
+    <button class="cd-sp-more" type="button" data-cact="sprow">+ Add a part</button>
+    <p class="cd-sp-left" aria-live="polite"></p>
+    <div class="cd-act">
+      <button class="btn btn-add sm" type="submit">Save split</button>
+      <button class="btn btn-ghost sm" type="button" data-cact="close">Cancel</button>
+    </div>
+  </form>`;
+}
+function cardSplitRow(x, i) {
+  return `<div class="cd-sp-row">
+    <label><span class="sr-only">Part ${i + 1}: what for</span><input class="inp" name="n" value="${esc(x.n || "")}" placeholder="What for?" autocomplete="off" /></label>
+    <label><span class="sr-only">Part ${i + 1}: category</span><select class="inp" name="c">${CATS.filter((k) => k.id !== "income").map((k) => `<option value="${k.id}" ${k.id === x.c ? "selected" : ""}>${k.label}</option>`).join("")}</select></label>
+    <label><span class="sr-only">Part ${i + 1}: baht</span><input class="inp" name="a" inputmode="decimal" value="${x.a ?? ""}" placeholder="฿" autocomplete="off" /></label>
+  </div>`;
+}
+// the parts as typed; a part with a name but no amount takes what is left
+function cardSplitRead(f) {
+  const total = Number(f.dataset.total);
+  const rows = [...f.querySelectorAll(".cd-sp-row")].map((row) => ({ n: row.querySelector("[name=n]").value.trim(), c: row.querySelector("[name=c]").value, a: parseAmount(row.querySelector("[name=a]").value) }))
+    .filter((x) => x.n || Number.isFinite(x.a));
+  const typed = rows.reduce((t, x) => t + (Number.isFinite(x.a) ? x.a : 0), 0);
+  const blank = rows.filter((x) => !Number.isFinite(x.a));
+  const left = Math.round((total - typed) * 100) / 100;
+  if (blank.length === 1 && left > 0) blank[0].a = left;
+  const sum = rows.reduce((t, x) => t + (Number.isFinite(x.a) ? x.a : 0), 0);
+  return { total, rows, left, blank: blank.length, ok: rows.length >= 2 && rows.every((x) => Number.isFinite(x.a) && x.a > 0) && Math.abs(sum - total) < 0.005 };
+}
+function cardSplitPaint(f) {
+  const { left, blank, rows } = cardSplitRead(f), el = f.querySelector(".cd-sp-left");
+  el.classList.remove("err");
+  if (rows.length < 2) el.textContent = "Fill in at least two parts.";
+  else if (blank === 1 && left > 0) el.textContent = `The part with no amount gets ${fmt(left)}.`;
+  else if (Math.abs(left) < 0.005) el.textContent = "Adds up to the charge.";
+  else { el.textContent = left > 0 ? `${fmt(left)} still to split` : `${fmt(-left)} too much`; el.classList.add("err"); }
+}
+async function cardSplitSave(id, f) {
+  const r = S.card[id]; if (!r) return;
+  const sp = cardSplitRead(f);
+  if (!sp.ok) { cardSplitPaint(f); f.querySelector(".cd-sp-left").classList.add("err"); return; }
+  const m = monthOf(r.d);
+  await S.store.watch([m]);
+  await ensureSeeded(m);
+  if (r.st === "added") await cardUndo(id);                   // splitting again: the old parts go first
+  const es = [];
+  for (const [i, x] of sp.rows.entries()) {
+    const eid = uid(); es.push(eid);
+    await S.store.put(eid, { cat: x.c, name: x.n || cardName(r.m), amount: x.a, date: r.d, ts: Date.now() + i, card: id });
+  }
+  const { e, made, prev, to, ...rest } = S.card[id] || r;
+  S.cardSplit = null; S.cardEdit = null;
+  await S.store.writeCard({ [id]: clean({ ...rest, st: "added", es }) });
+  toast(`Split into ${es.length} entries`, "Undo", () => cardUndo(id));
 }
 async function cardAddAll() {
   const todo = cardEntries().filter(([, r]) => r.st === "new").sort((a, b) => a[1].d.localeCompare(b[1].d));
@@ -1948,16 +2017,18 @@ function cardFormHTML(id, r) {
 }
 function cardItemHTML(id, r) {
   const head = `<div class="cd-row"><span class="cd-d">${fmtDate(r.d).replace(/^\S+ /, "")}</span><b class="cd-m">${esc(r.m)}</b><span class="cd-a">${r.cur === "THB" ? fmt(r.a) : cardTHB(r) != null ? `${fmt(cardTHB(r))} <small>${r.a.toFixed(2)} ${esc(r.cur)}</small>` : `${r.a.toFixed(2)} ${esc(r.cur)}`}</span></div>`;
-  const form = S.cardEdit === id ? cardFormHTML(id, r) : "";
+  const form = S.cardSplit === id ? cardSplitHTML(id, r) : S.cardEdit === id ? cardFormHTML(id, r) : "";
   if (r.st === "new") {
     const s = cardSugHTML(id, r);
     return `<li class="cd-it todo" data-cid="${id}">${head}<div class="cd-sg">${s.text}</div>${form || `${cardTHB(r) != null ? cardToHTML(id, r) : ""}<div class="cd-act">
       <button class="btn btn-add sm" type="button" data-cact="ok">${s.btn}</button>
       <button class="btn btn-ghost sm" type="button" data-cact="edit">Edit</button>
+      ${cardTHB(r) != null ? `<button class="btn btn-ghost sm" type="button" data-cact="split">Split</button>` : ""}
       <button class="btn btn-ghost sm" type="button" data-cact="skip">Skip</button></div>`}</li>`;
   }
   const e = r.e ? S.store.get(r.e) : null;
-  const tag = r.st === "skip" ? `<span class="cd-tag skip">Skipped</span>` : e ? `<span class="cd-tag ok"><i class="cd-dot" style="background:${CAT[e.cat]?.chip}" title="${CAT[e.cat]?.label || ""}"></i>${mkey(e.name) === mkey(r.m) ? `<span class="sr-only">${CAT[e.cat]?.label || ""}</span>` : esc(e.name)}</span>` : `<span class="cd-tag ok">Added</span>`;
+  const parts = cardParts(r);
+  const tag = r.st === "skip" ? `<span class="cd-tag skip">Skipped</span>` : parts.length ? `<span class="cd-tag ok">${parts.map((p) => `<i class="cd-dot" style="background:${CAT[p.cat]?.chip}" title="${CAT[p.cat]?.label || ""}"></i>${esc(p.name)}`).join(" · ")}</span>` : e ? `<span class="cd-tag ok"><i class="cd-dot" style="background:${CAT[e.cat]?.chip}" title="${CAT[e.cat]?.label || ""}"></i>${mkey(e.name) === mkey(r.m) ? `<span class="sr-only">${CAT[e.cat]?.label || ""}</span>` : esc(e.name)}</span>` : `<span class="cd-tag ok">Added</span>`;
   const amt = r.cur === "THB" ? fmt(r.a) : cardTHB(r) != null ? fmt(cardTHB(r)) : `${r.a.toFixed(2)} ${esc(r.cur)}`;
   // one line: date · shop · where it went · amount, then Redo (or Back for a skipped one)
   const btn = r.st === "skip" ? `<button class="cd-redo" type="button" data-cact="unskip" aria-label="Put ${esc(r.m)} back in To check">Back</button>`
@@ -2051,8 +2122,15 @@ function wireCard() {
     const id = b.closest("[data-cid]")?.dataset.cid; if (!id) return;
     const act = b.dataset.cact, r = S.card[id];
     if (act === "ok") await cardAccept(id);
-    else if (act === "edit") { S.cardEdit = S.cardEdit === id ? null : id; renderCard(); $(`[data-cform="${id}"] [name=a]`)?.focus(); }
-    else if (act === "close") { S.cardEdit = null; renderCard(); }
+    else if (act === "edit" && r.es) { S.cardEdit = null; S.cardSplit = S.cardSplit === id ? null : id; renderCard(); paintSplit(id); }
+    else if (act === "edit") { S.cardSplit = null; S.cardEdit = S.cardEdit === id ? null : id; renderCard(); $(`[data-cform="${id}"] [name=a]`)?.focus(); }
+    else if (act === "split") { S.cardEdit = null; S.cardSplit = id; renderCard(); paintSplit(id); $(`[data-csplit="${id}"] .cd-sp-row:nth-child(1) [name=a]`)?.focus(); }
+    else if (act === "sprow") {
+      const f = b.closest("[data-csplit]"), box = f.querySelector(".cd-sp-rows");
+      box.insertAdjacentHTML("beforeend", cardSplitRow({ n: "", c: "other", a: "" }, box.children.length));
+      box.lastElementChild.querySelector("[name=n]").focus(); cardSplitPaint(f);
+    }
+    else if (act === "close") { S.cardEdit = null; S.cardSplit = null; renderCard(); }
     else if (act === "skip") { await S.store.writeCard({ [id]: { ...r, st: "skip" } }); toast("Skipped: not added to Data", "Undo", () => S.store.writeCard({ [id]: { ...r, st: "new" } })); }
     else if (act === "unskip") await S.store.writeCard({ [id]: { ...r, st: "new" } });
     else if (act === "undo") { S.cardEdit = null; await cardUndo(id); toast("Back in To check: choose where it goes"); }
@@ -2073,7 +2151,12 @@ function wireCard() {
     else if (to === "new" && S.meta.cardMap?.[mkey(r.m)]?.c === "fixed") { const map = { ...S.meta.cardMap }; delete map[mkey(r.m)]; S.meta.cardMap = map; S.store.setMeta({ cardMap: map }).catch(() => {}); }
     await S.store.writeCard({ [id]: clean({ ...(to === "new" ? r : rest), to }) });
   });
-  $("#cdBody").addEventListener("submit", (ev) => { const f = ev.target.closest("[data-cform]"); if (!f) return; ev.preventDefault(); cardSave(f.dataset.cform, f); });
+  $("#cdBody").addEventListener("submit", (ev) => {
+    const sp = ev.target.closest("[data-csplit]");
+    if (sp) { ev.preventDefault(); cardSplitSave(sp.dataset.csplit, sp); return; }
+    const f = ev.target.closest("[data-cform]"); if (!f) return; ev.preventDefault(); cardSave(f.dataset.cform, f);
+  });
+  $("#cdBody").addEventListener("input", (ev) => { const f = ev.target.closest("[data-csplit]"); if (f) cardSplitPaint(f); });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pullCard(); });
 }
 

@@ -706,6 +706,18 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .cd-form { margin-left: 56px; grid-template-columns: 1fr 1fr; }
 .cd-form .cd-act { grid-column: 1 / -1; margin-left: 0; }
 .cd-del { color: var(--red-d); margin-left: auto; }
+.cd-split { display: grid; gap: 8px; margin: 8px 0 0 56px; }
+.cd-it.done .cd-split { grid-column: 1 / -1; margin-left: 52px; }
+.cd-split .cd-act { margin-left: 0; }
+.cd-sp-h { margin: 0; font-family: var(--f-head); font-weight: 600; font-size: .88rem; }
+.cd-sp-rows { display: grid; gap: 6px; }
+.cd-sp-row { display: grid; grid-template-columns: 1fr 8.5em 6.5em; gap: 6px; }
+.cd-sp-row .inp { padding: 8px 10px; font-size: .95rem; width: 100%; min-width: 0; }
+.cd-sp-row [name=a] { text-align: right; }
+.cd-sp-more { justify-self: start; background: none; border: 0; padding: 4px 0; font: inherit; font-size: .85rem; font-weight: 600; color: var(--blue); cursor: pointer; }
+.cd-sp-left { margin: 0; font-size: .8rem; color: var(--ink-2); }
+.cd-sp-left.err { color: var(--red-d); }
+@media (max-width: 480px) { .cd-split, .cd-it.done .cd-split { margin-left: 0; } .cd-sp-row { grid-template-columns: 1fr 1fr; } .cd-sp-row label:first-child { grid-column: 1 / -1; } }
 @media (max-width: 480px) { .cd-sg, .cd-act, .cd-to { margin-left: 0; } .cd-form, .cd-it.done .cd-form { margin-left: 0; grid-template-columns: 1fr; } }
 .dt .cardmark { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 6px; background: var(--soft); border: 1px solid #cfcbbd; font-size: .68rem; font-weight: 600; color: var(--ink-2); vertical-align: 1px; }
 .cd-a small { display: block; text-align: right; font-family: var(--f-body); font-weight: 500; font-size: .7rem; color: var(--ink-3); }
