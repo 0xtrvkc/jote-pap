@@ -608,32 +608,32 @@ function cardOwed() {
 }
 
 // Two views of the same month:
-//  main   = after the card bill: card charges count as spent now (unpaid card owed is taken off), as the data says
-//  before = before the card owed is taken off (what is in the bank now) = main + owed
-// a new card charge lowers main (and leaves "before" unchanged); paying the bill lowers "before" only.
+//  main     = before the card owed is taken off (the card bill is paid later)
+//  after    = after the card bill: Month left as the data says (card charges count as spent)
+// main = after + owed, so a new card charge leaves main unchanged (bank unchanged) and paying the bill lowers it.
 function renderSummary() {
   const s = todayStats();
   const owed = cardOwed() || 0;
-  const after = s.daysLeft - 1;                      // days after today
+  const per = (left, d) => d > 0 ? left / d : left;
+  const budget = s.budget + owed / s.daysLeft;
+  const leftToday = budget - s.spentToday, monthLeft = s.monthLeft + owed;
   const lt = $("#sLeftToday");
-  lt.textContent = fmt(s.leftToday);
-  lt.classList.toggle("neg", s.leftToday < 0);
+  lt.textContent = fmt(leftToday);
+  lt.classList.toggle("neg", leftToday < 0);
   $("#sSpentToday").textContent = fmt(s.spentToday);
-  $("#sMonthLeft").textContent = fmt(s.monthLeft);
+  $("#sMonthLeft").textContent = fmt(monthLeft);
+  const after = s.daysLeft - 1;                      // days after today
   $("#sBudget").textContent = after > 0
-    ? `Today's budget ${fmt(s.budget)} · from tomorrow ${fmt(s.monthLeft / after)}/day`
-    : `Today's budget ${fmt(s.budget)} · last day of the month`;
+    ? `Today's budget ${fmt(budget)} · from tomorrow ${fmt(monthLeft / after)}/day`
+    : `Today's budget ${fmt(budget)} · last day of the month`;
   const cb = $("#sBudgetCard");
   cb.hidden = !owed;
-  if (owed) {
-    const bb = s.budget + owed / s.daysLeft, bl = s.monthLeft + owed;
-    cb.textContent = `Before card bill: today ${fmt(bb)}${after > 0 ? ` · then ${fmt(bl / after)}/day` : ""}`;
-  }
-  $("#sDaysLeft").textContent = `${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left` + (owed ? ` · ${fmt(s.monthLeft + owed)} before card` : "");
-  const pct = s.budget > 0 ? Math.min(100, (s.spentToday / s.budget) * 100) : s.spentToday > 0 ? 100 : 0;
+  if (owed) cb.textContent = `After card bill: today ${fmt(s.budget)}${after > 0 ? ` · then ${fmt(per(s.monthLeft, after))}/day` : ""}`;
+  $("#sDaysLeft").textContent = `${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left` + (owed ? ` · ${fmt(s.monthLeft)} after card` : "");
+  const pct = budget > 0 ? Math.min(100, (s.spentToday / budget) * 100) : s.spentToday > 0 ? 100 : 0;
   const bar = $("#sBar");
   bar.style.width = pct + "%";
-  bar.classList.toggle("over", s.leftToday < 0);
+  bar.classList.toggle("over", leftToday < 0);
 }
 
 function renderCats() {
