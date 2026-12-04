@@ -1628,12 +1628,16 @@ async function renderData() {
 
   const thisYear = todayKey().slice(0, 4);
   const shown = rows.slice(0, DF.limit);
-  $("#dtBody").innerHTML = shown.map((e) => {
+  const byDate = DF.sort === "date";
+  $("#dtBody").innerHTML = shown.map((e, i) => {
     const c = CAT[e.cat] || CAT.other, d = new Date(e.date + "T00:00:00");
+    // each day gets one of three tints, in turn, so neighbouring days always differ whatever the sort
+    const band = Math.round(Date.UTC(+e.date.slice(0, 4), +e.date.slice(5, 7) - 1, +e.date.slice(8)) / 864e5) % 3;
+    const rep = byDate && i > 0 && shown[i - 1].date === e.date;   // same day as the row above: date shown once
     const date = `${d.getDate()} ${MONTHS[d.getMonth()]}${e.date.slice(0, 4) !== thisYear ? " " + e.date.slice(2, 4) : ""}`;
     const blank = e.amount == null, inc = e.cat === "income" || e.amount < 0;
-    return `<tr data-edit="${e.id}" tabindex="0" class="${S.editing === e.id ? "editing" : ""}" aria-label="Edit ${esc(e.name || c.label)}">
-      <td class="td-d">${date}</td>
+    return `<tr data-edit="${e.id}" tabindex="0" class="bd${band}${rep ? " rep" : ""}${S.editing === e.id ? " editing" : ""}" aria-label="Edit ${esc(e.name || c.label)}">
+      <td class="td-d">${rep ? `<span class="sr-only">${date}</span>` : date}</td>
       <td class="td-n" title="${esc(e.name)}">${esc(e.name || "—")}</td>
       <td class="td-c"><i style="background:${c.chip}" aria-hidden="true"></i><span>${c.label}</span></td>
       <td class="td-a r ${blank ? "blank" : inc ? "inc" : ""}">${blank ? "fill in" : (e.cat === "income" ? "+" : "") + fmt(e.amount)}</td>

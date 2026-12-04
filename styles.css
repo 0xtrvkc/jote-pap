@@ -229,6 +229,12 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
   padding: 10px 2px; border-bottom: 1.5px dashed #d9d6cc;
 }
 .item:last-child { border-bottom: 0; }
+/* Today list: one line per entry, tight rows */
+#listToday .item { padding: 4px 2px; gap: 8px; border-bottom-width: 1px; }
+#listToday .item .nm { display: flex; align-items: baseline; gap: 8px; }
+#listToday .item .nm b { flex: 0 1 auto; }
+#listToday .item .nm small { flex: none; font-size: .72rem; }
+#listToday .item .x { width: 28px; height: 28px; }
 .item { position: relative; }
 .item .b-st { right: 40px; bottom: -8px; z-index: 1; }
 .pane-r { display: inline-flex; align-items: center; gap: 8px; }
@@ -611,12 +617,18 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .dt th svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; opacity: .35; }
 .dt th[aria-sort] svg { opacity: 1; }
 .dt th[aria-sort="ascending"] svg { transform: rotate(180deg); }
-.dt td { padding: 9px 10px; border-bottom: 1.5px dashed #d9d6cc; vertical-align: middle; }
+.dt td { padding: 6px 10px; border-bottom: 1px solid rgba(26,27,46,.07); vertical-align: middle; }
+/* day bands: red, blue, yellow tints in turn, with a strip of the full colour on the left */
+.dt tr.bd0 td { background: #fff1f1; } .dt tr.bd0 td:first-child { box-shadow: inset 4px 0 0 var(--red); }
+.dt tr.bd1 td { background: #eef3ff; } .dt tr.bd1 td:first-child { box-shadow: inset 4px 0 0 var(--blue); }
+.dt tr.bd2 td { background: #fff8d6; } .dt tr.bd2 td:first-child { box-shadow: inset 4px 0 0 var(--yellow); }
+.dt tbody tr:not(.rep) td { border-top: 1.5px solid rgba(26,27,46,.18); }
+.dt tbody tr:first-child td { border-top: 0; }
 .dt tbody tr { cursor: pointer; }
-.dt tbody tr:hover td { background: #fffbea; }
-.dt tbody tr:focus-visible td { background: #fff3c4; }
+.dt tbody tr:hover td { background: #fff; }
+.dt tbody tr:focus-visible td { background: #fff; outline: 2px solid var(--blue); outline-offset: -2px; }
 .dt tbody tr:focus-visible { outline: none; }
-.dt tbody tr.editing td { background: #fff3c4; }
+.dt tbody tr.editing td { background: #fff; font-weight: 700; }
 .dt tbody tr:last-child td { border-bottom: 0; }
 .dt .td-d { white-space: nowrap; color: var(--ink-2); }
 .dt .td-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
