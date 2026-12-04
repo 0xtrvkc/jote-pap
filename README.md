@@ -50,7 +50,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 
 - **Spendable for the month** = income − fixed costs − saving.
 - **Today's budget** = (spendable − spending before today) ÷ days left, including today. It is set at the start of the day and does not shrink as you spend today. **From tomorrow** = what is left after today ÷ the days after today (the same number as Safe / day in Insights).
-- **Left today** = today's budget − spent today.
+- **Left today** = today's budget − spent today. Left today, Today's budget and From tomorrow each have their own card.
 - **Card owed** (when the card limit is set): the Today numbers count the money before the card owed is taken off, because the card bill is paid later. Today's budget and Month left add the owed amount back in. Under them, **After card bill** shows the same budget with the owed amount taken off, which is what the data says. A new card charge leaves the main numbers the same (your bank hasn't changed). Paying the card bill lowers them once CardX's next email shows more credit left. Don't add the bill payment as an entry.
 - **Spending** means Food, Shopping and Etc.
 

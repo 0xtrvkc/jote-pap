@@ -157,6 +157,8 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .sum-left { background: var(--yellow); padding: 14px 16px 12px; }
 .sum-spent { background: var(--red); color: #fff; }
 .sum-month { background: var(--blue); color: #fff; }
+.sum-plain { background: var(--card); }
+.sum-plain .sum-foot { color: var(--ink-2); opacity: 1; }
 .sum-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .sum-k { font-size: .8rem; font-weight: 500; }
 .sum-v { font-family: var(--f-head); font-weight: 700; font-size: 2.6rem; line-height: 1.05; letter-spacing: -.5px; font-variant-numeric: tabular-nums; }

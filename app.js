@@ -623,12 +623,14 @@ function renderSummary() {
   $("#sSpentToday").textContent = fmt(s.spentToday);
   $("#sMonthLeft").textContent = fmt(monthLeft);
   const after = s.daysLeft - 1;                      // days after today
-  $("#sBudget").textContent = after > 0
-    ? `Today's budget ${fmt(budget)} · from tomorrow ${fmt(monthLeft / after)}/day`
-    : `Today's budget ${fmt(budget)} · last day of the month`;
-  const cb = $("#sBudgetCard");
-  cb.hidden = !owed;
-  if (owed) cb.textContent = `After card bill: today ${fmt(s.budget)}${after > 0 ? ` · then ${fmt(per(s.monthLeft, after))}/day` : ""}`;
+  $("#sBudget").textContent = fmt(budget);
+  $("#sTomorrow").textContent = after > 0 ? `${fmt(monthLeft / after)}/day` : "Last day";
+  $("#sBudgetCard").hidden = !owed;
+  $("#sTomorrowCard").hidden = !owed || after <= 0;
+  if (owed) {
+    $("#sBudgetCard").textContent = `${fmt(s.budget)} after card`;
+    if (after > 0) $("#sTomorrowCard").textContent = `${fmt(per(s.monthLeft, after))}/day after card`;
+  }
   $("#sDaysLeft").textContent = `${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left` + (owed ? ` · ${fmt(s.monthLeft)} after card` : "");
   const pct = budget > 0 ? Math.min(100, (s.spentToday / budget) * 100) : s.spentToday > 0 ? 100 : 0;
   const bar = $("#sBar");
@@ -2163,7 +2165,7 @@ async function balSave(ev) {
   const map = { ...(S.meta.balFix || {}), [m]: id };
   S.meta.balFix = map; await S.store.setMeta({ balFix: map });
   render(); renderBal();
-  toast(`Month left is now ${fmt(todayStats().monthLeft)}`, "Undo", async () => {
+  toast(`Month left is now ${$("#sMonthLeft").textContent}`, "Undo", async () => {
     if (prev) await S.store.put(id, prev); else await S.store.remove(id);
     render(); if (!$("#sheet").hidden) renderBal();
   });
