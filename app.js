@@ -82,10 +82,11 @@ function parseAmount(str) {
 const pack = (e) => {
   const o = { c: e.cat, n: e.name, a: e.amount ?? null, d: Number(e.date.slice(8)), t: e.ts || Date.now() };
   if (e.tplKey) o.k = e.tplKey;
+  if (e.card) o.x = e.card;
   return o;
 };
 const unpack = (m, id, o) => ({
-  id, cat: o.c, name: o.n, amount: o.a ?? null, date: `${m}-${pad(o.d)}`, ts: o.t, ...(o.k ? { tpl: true, tplKey: o.k } : {}),
+  id, cat: o.c, name: o.n, amount: o.a ?? null, date: `${m}-${pad(o.d)}`, ts: o.t, ...(o.k ? { tpl: true, tplKey: o.k } : {}), ...(o.x ? { card: o.x } : {}),
 });
 const unpackMonth = (m, doc) => Object.entries(doc?.e || {}).map(([id, o]) => unpack(m, id, o));
 
@@ -98,6 +99,9 @@ class MonthStore {
       .finally(() => { this.inflight--; paintSync(); });
   }
   onChange(fn) { this.fn = fn; }
+  // card charges read from the card alert emails: { [gmail message id]: record }
+  onCard(fn) { this.cardFn = fn; this.openCard(); }
+  emitCard() { this.cardFn?.(this.card || {}); }
   emit() { if (this.fn) this.fn([...this.months].flatMap(([m, doc]) => unpackMonth(m, doc))); }
   got(m, doc) {
     const old = this.months.get(m);
@@ -173,6 +177,14 @@ class LocalStore extends MonthStore {
     this.got(m, doc);
     return { local: true, synced: Promise.resolve(true) };
   }
+  openCard() { this.card = JSON.parse(localStorage.getItem("jp:card") || "{}"); this.emitCard(); }
+  async writeCard(changes) {
+    this.card = { ...this.card };
+    for (const [id, v] of Object.entries(changes)) if (v) this.card[id] = v; else delete this.card[id];
+    localStorage.setItem("jp:card", JSON.stringify(this.card));
+    this.emitCard();
+    return { local: true, synced: Promise.resolve(true) };
+  }
   async loadMeta() { return JSON.parse(localStorage.getItem("jp:meta") || "{}"); }
   async setMeta(patch) { localStorage.setItem("jp:meta", JSON.stringify({ ...(await this.loadMeta()), ...patch })); }
   async all() {
@@ -206,6 +218,7 @@ class CloudStore extends MonthStore {
       if (c) {
         for (const [m, doc] of Object.entries(c.months || {})) { this.months.set(m, doc); for (const id in doc.e || {}) this.where.set(id, m); }
         this.cachedMeta = c.meta || null;
+        this.card = c.card || null;
       }
     } catch {}
   }
@@ -221,6 +234,7 @@ class CloudStore extends MonthStore {
       toast("Can't reach the Realtime Database. Firebase console > Build > Realtime Database: is it created (Singapore)?", null, null, 15000);
     }, 10000);
     this.waitList.forEach((m) => this.listen(m)); this.waitList.clear();
+    if (this.cardFn) this.listenCard();
     this.connect_();
   }
   path(m) { return `users/${this.user.uid}/months/${m}`; }
@@ -237,10 +251,23 @@ class CloudStore extends MonthStore {
       this.loading.get(m)?.done?.();
     });
   }
+  cardPath() { return `users/${this.user.uid}/card`; }
+  openCard() { if (this.card) this.emitCard(); if (this.db) this.listenCard(); }
+  listenCard() {
+    if (this.cardOn) return;
+    this.cardOn = true;
+    this.d.onValue(this.d.ref(this.db, this.cardPath()), (snap) => { this.card = snap.val() || {}; this.cardLive = true; this.emitCard(); this.saveCache(); }, (err) => console.error("card", err));
+  }
+  writeCard(changes) {
+    this.card = { ...(this.card || {}) };
+    for (const [id, v] of Object.entries(changes)) if (v) this.card[id] = v; else delete this.card[id];
+    this.emitCard(); this.saveCache();
+    return { local: false, synced: this.track(this.connected.then(() => this.d.update(this.d.ref(this.db, this.cardPath()), Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, v || null]))))) };
+  }
   saveCache() {
     clearTimeout(this.cacheT);
     this.cacheT = setTimeout(() => {
-      try { localStorage.setItem(this.cacheKey, JSON.stringify({ months: Object.fromEntries(this.months), meta: S.meta })); } catch {}
+      try { localStorage.setItem(this.cacheKey, JSON.stringify({ months: Object.fromEntries(this.months), meta: S.meta, card: this.card })); } catch {}
     }, 300);
   }
   // only the server's answer counts for seeding
@@ -324,6 +351,8 @@ const S = {
   chatMonth: null,         // month open in the Fixed & income chat; set to this month each time it opens
   tab: "today",
   user: null,
+  card: {},                // card charges from the alert emails
+  cardEdit: null,
 };
 
 /* =========================================================
@@ -468,6 +497,7 @@ async function start(store) {
   try { const d = JSON.parse(localStorage.getItem("jp:draft")); if (d) { $("#fName").value = d.n || ""; $("#fAmt").value = d.a || ""; if (d.c && CAT[d.c]) selectCat(d.c); } } catch {}
 
   store.onChange((list) => { S.entries = list; render(); });
+  store.onCard((c) => { S.card = c; renderCard(); if (!S.cardPulled) pullCard(); });
   if (store.cloud) { S.meta = { ...(store.cachedMeta || {}) }; store.emit(); render(); }
   await store.watch(neededMonths());
   const meta = await store.loadMeta();
@@ -480,6 +510,7 @@ async function start(store) {
   if (sure && !S.meta.startMonth) { S.meta.startMonth = await firstMonth(store); await store.setMeta({ startMonth: S.meta.startMonth }); }
   if (sure) await ensureSeeded(monthOf(todayKey()));
   render();
+  pullCard();
   // entries made in "Try it now" mode on this device are not in the account: point to them once
   if (store.cloud && !localStorage.getItem("jp:copied") && !sessionStorage.getItem("jp:copyHint") && deviceMonths().length) {
     sessionStorage.setItem("jp:copyHint", "1");
@@ -559,6 +590,7 @@ function render() {
   renderChat();
   renderInsights();
   if (S.tab === "data") renderData();
+  renderCard();
   $("#monthLabel").textContent = monthName(S.view);
   nameCharts();
 }
@@ -1370,6 +1402,7 @@ function setTab(t, { keepScroll } = {}) {
   });
   if (t === "insights") { renderInsights(); nameCharts(); }
   if (t === "data") renderData();
+  if (t === "card") { renderCard(); pullCard(); }
   if (phone() && !keepScroll) scrollTo({ top: 0 });
 }
 
@@ -1638,7 +1671,7 @@ async function renderData() {
     const blank = e.amount == null, inc = e.cat === "income" || e.amount < 0;
     return `<tr data-edit="${e.id}" tabindex="0" class="bd${band}${rep ? " rep" : ""}${S.editing === e.id ? " editing" : ""}" aria-label="Edit ${esc(e.name || c.label)}">
       <td class="td-d">${rep ? `<span class="sr-only">${date}</span>` : date}</td>
-      <td class="td-n" title="${esc(e.name)}">${esc(e.name || "—")}</td>
+      <td class="td-n" title="${esc(e.name)}">${esc(e.name || "—")}${e.card ? `<span class="cardmark">card</span>` : ""}</td>
       <td class="td-c"><i style="background:${c.chip}" aria-hidden="true"></i><span>${c.label}</span></td>
       <td class="td-a r ${blank ? "blank" : inc ? "inc" : ""}">${blank ? "fill in" : (e.cat === "income" ? "+" : "") + fmt(e.amount)}</td>
     </tr>`;
@@ -1679,6 +1712,276 @@ function wireData() {
 /* =========================================================
    Wiring
    ========================================================= */
+/* =========================================================
+   Card: charges read from the CardX alert emails, with fixed rules (no AI)
+   A small Google Apps Script in the Gmail account (card/Code.gs) hands over the alert emails;
+   each charge waits in "To check" until you add, link or skip it.
+   ========================================================= */
+const TH_MON = { "ม.ค.": 1, "ก.พ.": 2, "มี.ค.": 3, "เม.ย.": 4, "พ.ค.": 5, "มิ.ย.": 6, "ก.ค.": 7, "ส.ค.": 8, "ก.ย.": 9, "ต.ค.": 10, "พ.ย.": 11, "ธ.ค.": 12 };
+const num = (x) => Number(String(x).replace(/,/g, ""));
+// "...ผ่านบัตรที่ลงท้ายด้วย 8464 ที่ SHOPEE ยอดเงิน 115.00 บ. เมื่อ 3 ธ.ค. 69 คุณมีวงเงินคงเหลือใช้ได้ 29,557.84 บ."
+function parseCardMail(text, t) {
+  const s = String(text || "").replace(/\s+/g, " ");
+  const m = s.match(/ลงท้ายด้วย\s*(\d{4})\s*ที่\s+(.+?)\s+ยอดเงิน\s*([\d,]+(?:\.\d+)?)\s*(บ\.|บาท|[A-Z]{3})\s*เมื่อ\s*(\d{1,2})\s*([ก-๙]{1,3}\.[ก-๙]{1,3}\.)\s*(\d{2,4})/);
+  if (!m) return null;
+  let y = Number(m[7]); if (y < 100) y += 2500; if (y > 2400) y -= 543;   // 69 = 2569 BE = 2026
+  const mo = TH_MON[m[6]];
+  const d = mo ? `${y}-${pad(mo)}-${pad(Number(m[5]))}` : dayKey(new Date(t || Date.now()));
+  const lim = s.match(/วงเงินคงเหลือใช้ได้\s*([\d,]+(?:\.\d+)?)/);
+  return { l4: m[1], m: m[2].trim(), a: num(m[3]), cur: /^บ/.test(m[4]) ? "THB" : m[4], d, ...(lim ? { lim: num(lim[1]) } : {}) };
+}
+
+// shop name → fixed cost in the template: the card amount fills that bill in, never adds a second one
+const CARD_FIXED = [
+  [/\bAIA/i, "AIA"], [/NETFLIX/i, "Netflix"], [/APPLE\.COM|ICLOUD/i, "iCloud"], [/GOOGLE.*(ONE|STORAGE|DRIVE)/i, "gg drive"],
+  [/ANTHROPIC|CLAUDE/i, "claude"], [/TRUE ?(MOVE|ONLINE|INTERNET|CORP)|TRUEMOVE/i, "TRUE"],
+];
+// shop name → category for everything else; unknown shops go to Etc.
+const CARD_CATS = [
+  [/7-?11|7-?ELEVEN|SEVEN.?ELEVEN|FAMILY ?MART|LAWSON|CJ ?MORE|GRAB ?FOOD|LINE ?MAN|FOODPANDA|ROBINHOOD|STARBUCKS|CAFE|COFFEE|KFC|MCDONALD|BURGER|PIZZA|SUSHI|RESTAURANT|BAKERY|SHABU|YAYOI|TOPS|LOTUS|BIG ?C|MAKRO|GOURMET|VILLA MARKET/i, "food"],
+  [/SHOPEE|LAZADA|AMAZON|UNIQLO|CENTRAL|ROBINSON|IKEA|POWER ?BUY|HOMEPRO|TEMU|ALIEXPRESS|WATSONS|BOOTS|DECATHLON|NIKE|ADIDAS|H&M|ZARA|MUJI|DAISO|BANANA|ADVICE/i, "shopping"],
+];
+const mkey = (m) => String(m).toUpperCase().replace(/[^A-Z0-9ก-๙]+/g, " ").trim();
+const cardName = (m) => (/7-?11|7-?ELEVEN/i.test(m) ? "7-11" : String(m).replace(/^TMN\s+/i, "").trim());
+const cardTHB = (r) => (r.thb != null ? r.thb : r.cur === "THB" ? r.a : null);
+const tplByName = (n) => (S.meta.template || []).find((t) => t.cat === "fixed" && t.name.toLowerCase() === String(n || "").toLowerCase());
+const dayGap = (a, b) => Math.abs(new Date(a + "T00:00:00") - new Date(b + "T00:00:00")) / 864e5;
+const cardEntries = () => Object.entries(S.card || {}).filter(([, r]) => r.st !== "del");
+
+// what adding this charge would do: link to an entry typed by hand, fill a fixed cost, or add a new entry
+function cardSuggest(id, r) {
+  const amount = cardTHB(r);
+  if (r.c) return r.c === "fixed" && tplByName(r.n) ? { kind: "fixed", name: tplByName(r.n).name } : { kind: "new", cat: r.c, name: r.n || cardName(r.m) };
+  if (amount != null && !r.nolink) {
+    const taken = new Set(cardEntries().filter(([k]) => k !== id).map(([, x]) => x.e).filter(Boolean));
+    const near = S.entries.find((e) => e.amount === amount && !e.card && !taken.has(e.id) && e.cat !== "income" && e.cat !== "saving" && dayGap(e.date, r.d) <= 1);
+    if (near) return { kind: "link", entry: near };
+  }
+  const fx = CARD_FIXED.find(([re]) => re.test(r.m));
+  if (fx && tplByName(fx[1])) return { kind: "fixed", name: tplByName(fx[1]).name };
+  const learned = S.meta.cardMap?.[mkey(r.m)];
+  if (learned) return learned.c === "fixed" && tplByName(learned.n) ? { kind: "fixed", name: tplByName(learned.n).name } : { kind: "new", cat: learned.c, name: learned.n };
+  const rule = CARD_CATS.find(([re]) => re.test(r.m));
+  return { kind: "new", cat: rule ? rule[1] : "other", name: cardName(r.m) };
+}
+const fixedEntry = (m, name) => S.entries.find((e) => monthOf(e.date) === m && e.tplKey === `fixed:${name.toLowerCase()}`);
+const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null));
+
+async function cardAccept(id, quiet) {
+  const r = S.card[id]; if (!r) return false;
+  const amount = cardTHB(r);
+  if (amount == null) { S.cardEdit = id; renderCard(); if (!quiet) toast(`Type the baht amount for ${r.a} ${r.cur} first`); return false; }
+  const m = monthOf(r.d);
+  await S.store.watch([m]);
+  await ensureSeeded(m);
+  const sg = cardSuggest(id, r);
+  const rec = { ...r, st: "added" };
+  if (sg.kind === "link") { rec.e = sg.entry.id; await S.store.update(rec.e, { card: id }); }
+  else if (sg.kind === "fixed" && fixedEntry(m, sg.name) && !fixedEntry(m, sg.name).card) {
+    const fe = fixedEntry(m, sg.name);
+    rec.e = fe.id; rec.prev = fe.amount ?? "blank";
+    await S.store.update(fe.id, { amount, card: id });
+  } else {
+    rec.e = uid(); rec.made = 1;
+    await S.store.put(rec.e, { cat: sg.kind === "fixed" ? "fixed" : sg.cat, name: sg.name, amount, date: r.d, ts: Date.now(), card: id });
+  }
+  await S.store.writeCard({ [id]: clean(rec) });
+  if (!quiet) toast(sg.kind === "link" ? `Linked to ${sg.entry.name}` : sg.kind === "fixed" ? `${sg.name} set to ${fmt(amount)}` : `${CAT[sg.cat].label} ${fmt(amount)} added`, "Undo", () => cardUndo(id));
+  return true;
+}
+// take a charge back out of Data: remove what it added, or restore the bill it filled in
+async function cardUndo(id) {
+  const r = S.card[id]; if (!r) return;
+  if (r.e && S.store.get(r.e)) {
+    if (r.made) await S.store.remove(r.e);
+    else await S.store.update(r.e, { card: null, ...(r.prev !== undefined ? { amount: r.prev === "blank" ? null : r.prev } : {}) });
+  }
+  const { e, made, prev, ...rest } = r;
+  await S.store.writeCard({ [id]: { ...rest, st: "new" } });
+}
+async function cardAddAll() {
+  const todo = cardEntries().filter(([, r]) => r.st === "new").sort((a, b) => a[1].d.localeCompare(b[1].d));
+  let n = 0, wait = 0;
+  for (const [id, r] of todo) { if (cardTHB(r) == null) { wait++; continue; } if (await cardAccept(id, true)) n++; }
+  toast(`${n} added${wait ? ` · ${wait} need a baht amount` : ""}`);
+}
+async function cardSave(id, f) {
+  const r = S.card[id]; if (!r) return;
+  const sg = cardSuggest(id, r);
+  const cur = sg.kind === "link" ? { c: sg.entry.cat, n: sg.entry.name } : sg.kind === "fixed" ? { c: "fixed", n: sg.name } : { c: sg.cat, n: sg.name };
+  const n = f.n.value.trim() || cardName(r.m), c = f.c.value, a = parseAmount(f.a.value), d = f.d.value || r.d;
+  const rec = { ...r, d };
+  if (n !== cur.n || c !== cur.c) { rec.n = n; rec.c = c; }
+  if (Number.isFinite(a) && a > 0) { if (a !== (r.cur === "THB" ? r.a : null)) rec.thb = a; else delete rec.thb; }
+  if (r.st === "added" && r.e && S.store.get(r.e)) await S.store.update(r.e, { name: n, cat: c, amount: cardTHB(rec), date: d });
+  if (rec.c) { const map = { ...(S.meta.cardMap || {}), [mkey(r.m)]: { c, n } }; S.meta.cardMap = map; S.store.setMeta({ cardMap: map }).catch(() => {}); }
+  S.cardEdit = null;
+  await S.store.writeCard({ [id]: clean(rec) });
+  toast("Saved");
+}
+
+let cardPulling = null;
+async function pullCard(force) {
+  const h = S.meta.cardHook;
+  if (!h?.url || !S.store || cardPulling) return cardPulling;
+  if (S.store.cloud && !S.store.cardLive) return;                    // wait for the saved charges, or old ones come back
+  if (!force && Date.now() - (S.cardPulled || 0) < 120000) return;
+  S.cardPulled = Date.now();
+  const from = new Date(`${S.meta.startMonth || monthOf(todayKey())}-01T00:00:00`).getTime();
+  const since = Math.max(from, (S.meta.cardSince || 0) - 3 * 864e5);
+  S.cardState = "Checking email…"; paintCardState();
+  cardPulling = (async () => {
+    try {
+      const res = await fetch(`${h.url}${h.url.includes("?") ? "&" : "?"}key=${encodeURIComponent(h.key || "")}&since=${since}`, { cache: "no-store" });
+      const j = await res.json();
+      if (!j.ok) throw new Error(j.error === "bad-key" ? "The key doesn't match KEY in the script's settings." : j.error || "No answer");
+      const add = {}; let last = S.meta.cardSince || 0;
+      for (const it of j.items || []) {
+        last = Math.max(last, it.t);
+        if (S.card[it.id]) continue;
+        const p = parseCardMail(it.body, it.t);
+        add[it.id] = p ? { ...p, t: it.t, st: "new" } : { st: "bad", t: it.t, d: dayKey(new Date(it.t)), s: String(it.subject || "").slice(0, 120), b: String(it.body || "").replace(/\s+/g, " ").slice(0, 300) };
+      }
+      const n = Object.keys(add).length;
+      if (n) await S.store.writeCard(add);
+      if (last > (S.meta.cardSince || 0)) { S.meta.cardSince = last; S.store.setMeta({ cardSince: last }).catch(() => {}); }
+      S.cardState = n ? `${n} new charge${n > 1 ? "s" : ""}` : `Up to date · ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+      S.cardErr = false;
+    } catch (err) {
+      console.error(err);
+      S.cardErr = true;
+      S.cardState = `Couldn't read the emails: ${/Failed to fetch|NetworkError|Load failed/i.test(err.message) ? "the script didn't answer. Is it deployed with access: Anyone?" : err.message}`;
+    } finally { cardPulling = null; renderCard(); }
+  })();
+  return cardPulling;
+}
+function paintCardState() {
+  const el = $("#cdState"); if (!el) return;
+  el.textContent = S.cardState || "";
+  el.classList.toggle("err", !!S.cardErr);
+}
+
+const CARD_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg>`;
+function cardSugHTML(id, r) {
+  const amount = cardTHB(r);
+  if (amount == null) return { text: `${r.a.toFixed(2)} ${esc(r.cur)}: type the baht amount from your statement`, btn: "Add" };
+  const sg = cardSuggest(id, r);
+  if (sg.kind === "link") return { text: `Already in Data: <b>${esc(sg.entry.name)}</b> ${fmt(sg.entry.amount)} on ${fmtDate(sg.entry.date)}. Link it so it isn't counted twice.`, btn: "Link" };
+  if (sg.kind === "fixed") {
+    const fe = fixedEntry(monthOf(r.d), sg.name);
+    const was = !fe ? "add it" : fe.card ? "already filled by another charge: adds a second one" : fe.amount == null ? "fill in the blank" : fe.amount === amount ? "same amount" : `${fmt(fe.amount)} → ${fmt(amount)}`;
+    return { text: `<i class="cd-dot" style="background:${CAT.fixed.chip}"></i>Fixed cost <b>${esc(sg.name)}</b>: ${was}`, btn: `Update ${esc(sg.name)}` };
+  }
+  return { text: `<i class="cd-dot" style="background:${CAT[sg.cat].chip}"></i>${CAT[sg.cat].label} · <b>${esc(sg.name)}</b>`, btn: "Add" };
+}
+function cardFormHTML(id, r) {
+  const sg = cardSuggest(id, r);
+  const e = r.st === "added" && r.e ? S.store.get(r.e) : null;
+  const n = e?.name ?? (sg.kind === "link" ? sg.entry.name : sg.name), c = e?.cat ?? (sg.kind === "link" ? sg.entry.cat : sg.kind === "fixed" ? "fixed" : sg.cat);
+  const a = cardTHB(r);
+  return `<form class="cd-form" data-cform="${id}">
+    <label><span>Name</span><input class="inp" name="n" value="${esc(n)}" autocomplete="off" /></label>
+    <label><span>Category</span><select class="inp" name="c">${CATS.map((x) => `<option value="${x.id}" ${x.id === c ? "selected" : ""}>${x.label}</option>`).join("")}</select></label>
+    <label><span>Baht${r.cur !== "THB" ? ` (card: ${r.a} ${esc(r.cur)})` : ""}</span><input class="inp" name="a" inputmode="decimal" value="${a ?? ""}" placeholder="0.00" /></label>
+    <label><span>Date</span><input class="inp" type="date" name="d" value="${r.d}" /></label>
+    <div class="cd-act">
+      <button class="btn btn-add sm" type="submit">Save</button>
+      <button class="btn btn-ghost sm" type="button" data-cact="close">Cancel</button>
+      ${r.st === "added" ? `<button class="btn btn-ghost sm" type="button" data-cact="undo">Take out of Data</button>` : ""}
+      <button class="btn btn-ghost sm cd-del" type="button" data-cact="del">Delete charge</button>
+    </div>
+  </form>`;
+}
+function cardItemHTML(id, r) {
+  const head = `<div class="cd-row"><span class="cd-d">${fmtDate(r.d).replace(/^\S+ /, "")}</span><b class="cd-m">${esc(r.m)}</b><span class="cd-a">${r.cur === "THB" ? fmt(r.a) : cardTHB(r) != null ? `${fmt(cardTHB(r))} <small>${r.a.toFixed(2)} ${esc(r.cur)}</small>` : `${r.a.toFixed(2)} ${esc(r.cur)}`}</span></div>`;
+  const form = S.cardEdit === id ? cardFormHTML(id, r) : "";
+  if (r.st === "new") {
+    const s = cardSugHTML(id, r);
+    return `<li class="cd-it todo" data-cid="${id}">${head}<div class="cd-sg">${s.text}</div>${form || `<div class="cd-act">
+      <button class="btn btn-add sm" type="button" data-cact="ok">${s.btn}</button>
+      <button class="btn btn-ghost sm" type="button" data-cact="edit">Edit</button>
+      <button class="btn btn-ghost sm" type="button" data-cact="skip">Skip</button></div>`}</li>`;
+  }
+  const e = r.e ? S.store.get(r.e) : null;
+  const tag = r.st === "skip" ? `<span class="cd-tag skip">Skipped</span>` : e ? `<span class="cd-tag ok"><i class="cd-dot" style="background:${CAT[e.cat]?.chip}"></i>${esc(e.name)}</span>` : `<span class="cd-tag ok">Added</span>`;
+  const act = r.st === "skip" && !form ? `<div class="cd-act"><button class="btn btn-ghost sm" type="button" data-cact="unskip">Back to To check</button></div>` : "";
+  return `<li class="cd-it done" data-cid="${id}"><button type="button" class="cd-open" data-cact="edit" aria-label="Edit ${esc(r.m)} ${fmtDate(r.d)}">${head}<div class="cd-sg">${tag}</div></button>${form}${act}</li>`;
+}
+function renderCard() {
+  const all = cardEntries();
+  const todo = all.filter(([, r]) => r.st === "new").sort((a, b) => a[1].d.localeCompare(b[1].d) || a[1].t - b[1].t);
+  const badge = $("#cardBadge");
+  if (badge) { badge.hidden = !todo.length; badge.textContent = todo.length; }
+  if (S.tab !== "card" || !$("#cdBody")) return;
+  const h = S.meta.cardHook;
+  $("#cdSetup").open = !h?.url || S.cardSetup;
+  $("#cdUrl").value ||= h?.url || ""; $("#cdKey").value ||= h?.key || "";
+  $("#cdSetupNote").textContent = h?.url ? "Connected. Change the address or key here." : "";
+  $("#cdSetup summary").textContent = h?.url ? "Card email settings" : "Connect card emails";
+  $("#cdCheck").hidden = !h?.url;
+
+  const m = S.view;
+  const mine = all.filter(([, r]) => r.d && monthOf(r.d) === m && r.st !== "bad").sort((a, b) => b[1].d.localeCompare(a[1].d) || b[1].t - a[1].t);
+  const total = mine.reduce((s, [, r]) => s + (cardTHB(r) || 0), 0);
+  const noBaht = mine.filter(([, r]) => cardTHB(r) == null).length;
+  const latest = all.filter(([, r]) => r.lim != null).sort((a, b) => b[1].t - a[1].t)[0]?.[1];
+  $("#cdSum").innerHTML = `
+    <div class="cd-big"><small>Card spend · ${monthName(m)}</small><b>${fmt(total)}</b></div>
+    <div class="cd-facts">
+      <span><b>${mine.length}</b> charge${mine.length === 1 ? "" : "s"}${noBaht ? ` · ${noBaht} in other currency` : ""}</span>
+      ${latest ? `<span>Credit left <b>${fmt(latest.lim)}</b> (${fmtDate(latest.d).replace(/^\S+ /, "")})</span>` : ""}
+    </div>`;
+  paintCardState();
+
+  $("#cdTodoWrap").hidden = !todo.length;
+  $("#cdTodoN").textContent = todo.length;
+  $("#cdTodo").innerHTML = todo.map(([id, r]) => cardItemHTML(id, r)).join("");
+  const done = mine.filter(([, r]) => r.st !== "new");
+  $("#cdMonthH").textContent = `${monthName(m)} on card`;
+  $("#cdList").innerHTML = done.length ? done.map(([id, r]) => cardItemHTML(id, r)).join("") : `<li class="empty">${h?.url ? "Nothing added from the card this month yet." : "Connect your card emails above to see charges here."}</li>`;
+  const bad = all.filter(([, r]) => r.st === "bad");
+  $("#cdBadWrap").hidden = !bad.length;
+  $("#cdBad").innerHTML = bad.map(([id, r]) => `<li class="cd-it" data-cid="${id}"><div class="cd-row"><span class="cd-d">${fmtDate(r.d).replace(/^\S+ /, "")}</span><b class="cd-m">${esc(r.s || "Card email")}</b></div>
+    <div class="cd-sg">${esc(r.b || "")}</div><div class="cd-act"><button class="btn btn-ghost sm" type="button" data-cact="del">Delete</button></div></li>`).join("");
+}
+function wireCard() {
+  $("#cdCheck").addEventListener("click", () => pullCard(true));
+  $("#cdSetupForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const url = $("#cdUrl").value.trim(), key = $("#cdKey").value.trim();
+    if (!/^https:\/\/script\.google(usercontent)?\.com\//.test(url)) { $("#cdSetupNote").textContent = "The address should start with https://script.google.com/"; return; }
+    if (!key) { $("#cdKey").focus(); return; }
+    S.meta.cardHook = { url, key }; S.cardSetup = false;
+    await S.store.setMeta({ cardHook: S.meta.cardHook });
+    S.cardPulled = 0; renderCard(); pullCard(true);
+  });
+  $("#cdOff").addEventListener("click", async () => {
+    S.meta.cardHook = null; await S.store.setMeta({ cardHook: null });
+    $("#cdUrl").value = ""; $("#cdKey").value = ""; S.cardState = ""; renderCard();
+  });
+  $("#cdAll").addEventListener("click", cardAddAll);
+  $("#cdBody").addEventListener("click", async (ev) => {
+    const b = ev.target.closest("[data-cact]"); if (!b) return;
+    const id = b.closest("[data-cid]")?.dataset.cid; if (!id) return;
+    const act = b.dataset.cact, r = S.card[id];
+    if (act === "ok") await cardAccept(id);
+    else if (act === "edit") { S.cardEdit = S.cardEdit === id ? null : id; renderCard(); $(`[data-cform="${id}"] [name=a]`)?.focus(); }
+    else if (act === "close") { S.cardEdit = null; renderCard(); }
+    else if (act === "skip") { await S.store.writeCard({ [id]: { ...r, st: "skip" } }); toast("Skipped: not added to Data", "Undo", () => S.store.writeCard({ [id]: { ...r, st: "new" } })); }
+    else if (act === "unskip") await S.store.writeCard({ [id]: { ...r, st: "new" } });
+    else if (act === "undo") { S.cardEdit = null; await cardUndo(id); toast("Taken out of Data, back in To check"); }
+    else if (act === "del") {
+      if (r.st === "added") await cardUndo(id);
+      S.cardEdit = null;
+      // kept as a marker so the next email check doesn't bring it back
+      await S.store.writeCard({ [id]: { st: "del", t: r.t || Date.now() } });
+      toast("Charge deleted");
+    }
+  });
+  $("#cdBody").addEventListener("submit", (ev) => { const f = ev.target.closest("[data-cform]"); if (!f) return; ev.preventDefault(); cardSave(f.dataset.cform, f); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pullCard(); });
+}
+
 function wireUI() {
   $("#cats").addEventListener("click", (e) => { const b = e.target.closest("[data-cat]"); if (b) { selectCat(b.dataset.cat); $("#fName").focus(); } });
   $("#addForm").addEventListener("submit", submitForm);
@@ -1708,6 +2011,7 @@ function wireUI() {
 
   $("#tabs").addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) setTab(t.dataset.tab); });
   wireData();
+  wireCard();
 
   const go = async (n) => { S.view = addMonths(S.view, n); render(); await S.store.watch(neededMonths()); await ensureSeeded(S.view); };
   $("#prevMonth").addEventListener("click", () => go(-1));

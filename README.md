@@ -9,7 +9,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 - **Phone first.** The yellow box shows what you can still spend today. Add an entry in two taps: a category, then the amount. Names you use often come back as one-tap buttons, and amounts accept sums like `45+30`.
 - **Fixed & income chat.** The round yellow button holds rent, bills, salary and savings, shown as chat bubbles. Tap a number to change it, add or remove lines, and use the arrows to switch months. It always opens on the current month, and the red dot counts bills still waiting for an amount.
 - **Monthly template.** Fixed costs and salary are added on the 1st of each month. Water and electricity start blank so you can fill them in. Edit the template with the gear in the chat, or by tapping your avatar.
-- **Four sections.** On a phone, the bar at the bottom switches between **Today** (summary, add form and today's list, one compact line per entry), **Month**, **Data** and **Insights**. On a computer, Today stays on the left and a switch above the right side picks Month, Data or Insights.
+- **Five sections.** On a phone, the bar at the bottom switches between **Today** (summary, add form and today's list, one compact line per entry), **Month**, **Data**, **Card** and **Insights**. On a computer, Today stays on the left and a switch above the right side picks Month, Data, Card or Insights.
 - **Data table.** Every entry in one table: Date, Name, Category and Amount.
   - Each day has its own colour: red, blue and yellow tints in turn, with a strip of the full colour on the left. A day keeps its colour however you sort. When sorted by date, the date shows only on a day's first row.
   - Tap a column title to sort, tap again to reverse.
@@ -17,6 +17,17 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
   - The line above the table totals what you see: rows, spent, income, fixed and saving.
   - Tap a row to edit or delete it; on a phone you come back to the table after saving.
   - **Export CSV** downloads exactly the rows you see.
+- **Credit card.** Reads the CardX alert emails ("แจ้งการทำรายการผ่านบัตรที่ลงท้ายด้วย …") with fixed rules, no AI. The shop, amount, currency, date and credit left are pulled out of the email text.
+  - The blue box shows how much went on the card in the month picked in the top bar, and the credit left from the latest email.
+  - New charges wait in **To check**. Nothing counts in your budget until you press its button, so you can verify each one first. **Add all** does them all at once.
+  - Each charge says what pressing its button will do:
+    - **Link**: you already typed the same amount within a day (for example "socks ฿115" for a SHOPEE ฿115 charge). The two are tied together and nothing is counted twice.
+    - **Update** a fixed cost: AIA, Netflix, iCloud, gg drive, claude and TRUE charges fill in that month's bill instead of adding a second one.
+    - **Add**: a new entry, with the category from shop rules (7-11, Grab Food, Lotus… → Food; Shopee, Lazada, Uniqlo… → Shopping; anything else → Etc.).
+  - **Edit** changes the name, category, baht amount and date. A charge in another currency (USD) waits for you to type the baht amount. The app remembers what you choose for a shop and suggests it next time.
+  - **Skip** keeps a charge out of Data. Tap any added charge to edit it again, **Take out of Data**, or delete it. Entries that came from the card show a small "card" tag in Data.
+  - Emails the rules can't read are listed separately, so nothing is dropped silently.
+  - Emails are checked when the app opens, when you open Card, when you come back to the app (at most every 2 minutes) and with **Check email**. Only charges from your first month in the app onward are fetched.
 - **Insights desk.** On a computer it is the right side's default view; on a phone it is the Insights tab. It covers:
   - Pace, burn rate, month-end projection and runway.
   - Daily spend against the plan, with a 7-day average. Tap a day to list what was bought.
@@ -153,7 +164,20 @@ Press **Commit changes** twice.
 
 If anything goes wrong, the app writes a red message under the button telling you which step to check.
 
-### Part 3: Put it on your phone like a real app
+### Part 3 (optional): Read your credit card emails
+
+This works with CardX (SCB) card alerts. The emails stay in your Gmail; a small script in your own Google account hands them to the app.
+
+1. Open <https://script.google.com>, signed in to the Gmail that receives the card alerts, and press **New project**.
+2. Delete what's in `Code.gs`, paste in everything from [card/Code.gs](card/Code.gs), and press **Save**.
+3. Press the **gear** (Project Settings), scroll to **Script Properties**, and add a property named `KEY`. For its value, make up a long password.
+4. Press **Deploy → New deployment**, pick **Web app**, set *Execute as* to **Me** and *Who has access* to **Anyone**, and press **Deploy**. Allow the access Google asks for (it says the app isn't verified, because you made it: **Advanced → Go to project**).
+5. Copy the **Web app URL**. In Jote Pap open **Card → Connect card emails**, paste the URL and your KEY, and press **Save and check**.
+
+**You should see:** your recent card charges in **To check**.
+"Anyone" only means the address answers without a Google sign-in. Without the right KEY it returns nothing, and with it it returns only the card alert emails. The URL and KEY are kept in your own Firebase account, not in GitHub.
+
+### Part 4: Put it on your phone like a real app
 
 - **iPhone:** open your address in **Safari** → press **Share** (the square with the arrow) → **Add to Home Screen**.
 - **Android:** open it in **Chrome** → press **⋮** → **Add to Home screen**.
@@ -171,6 +195,7 @@ Every file is plain text you can edit right on GitHub with the pencil button:
 | `app.js` | how it works and does the math |
 | `landing.css`, `landing.js` | the welcome page for new visitors (its text is in `index.html`, under LANDING) |
 | `config.js` | your Firebase keys |
+| `card/Code.gs` | the Gmail script for card alert emails (Part 3) |
 | `sw.js` | lets the app open offline (the files are fetched fresh when online) |
 | `database.rules.json` | a copy of the Realtime Database rules, without an email (the real rules live in Firebase, Step 9) |
 | `docs/ux-audit.md` | the accessibility and design audit: what was checked, what was wrong and what changed |

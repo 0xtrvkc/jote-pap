@@ -290,6 +290,7 @@
           <button class="tab on" data-tab="today" type="button" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg><span>Today</span></button>
           <button class="tab" data-tab="month" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Month</span></button>
           <button class="tab" data-tab="data" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 10v10"/></svg><span>Data</span></button>
+          <button class="tab" data-tab="card" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Card</span><b class="tab-n" id="cardBadge" hidden></b></button>
           <button class="tab" data-tab="insights" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Insights</span></button>
         </nav>
         <section class="pane desk" data-pane="insights" aria-label="Insights">
@@ -421,6 +422,48 @@
           </div>
           <p class="empty" id="dtEmpty" hidden></p>
           <button class="btn btn-ghost sm wide" id="dtMore" type="button" hidden>Show more</button>
+        </section>
+
+        <section class="card pane cpane" data-pane="card" aria-labelledby="cdTitle">
+          <div class="pane-h">
+            <h2 id="cdTitle">Credit card</h2>
+            <button class="btn btn-ghost sm" id="cdCheck" type="button" hidden>Check email</button>
+          </div>
+          <div id="cdBody">
+            <div class="cd-sum" id="cdSum"></div>
+            <p class="cd-state" id="cdState" role="status"></p>
+
+            <details class="cd-setup" id="cdSetup">
+              <summary>Connect card emails</summary>
+              <p>The CardX alert emails are read by a small script that runs in your own Gmail. It only hands them to this app.</p>
+              <ol>
+                <li>Open <a href="https://script.google.com" target="_blank" rel="noopener">script.google.com</a> signed in to the Gmail that gets the CardX alerts, and make a new project.</li>
+                <li>Paste in <a href="https://github.com/0xtrvkc/jote-pap/blob/main/card/Code.gs" target="_blank" rel="noopener">card/Code.gs</a> and save.</li>
+                <li>Project Settings › Script Properties › add <b>KEY</b> with a long password you make up.</li>
+                <li>Deploy › New deployment › Web app. Execute as <b>Me</b>, access <b>Anyone</b>. Copy the Web app URL.</li>
+              </ol>
+              <form id="cdSetupForm" class="cd-setup-f">
+                <label><span>Web app URL</span><input class="inp" id="cdUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" /></label>
+                <label><span>KEY</span><input class="inp" id="cdKey" type="password" autocomplete="off" /></label>
+                <div class="cd-act"><button class="btn btn-add sm" type="submit">Save and check</button><button class="btn btn-ghost sm" id="cdOff" type="button">Disconnect</button></div>
+                <p class="cd-note" id="cdSetupNote"></p>
+              </form>
+            </details>
+
+            <div id="cdTodoWrap" hidden>
+              <div class="cd-h"><h3>To check <span class="cd-n" id="cdTodoN"></span></h3><button class="btn btn-ghost sm" id="cdAll" type="button">Add all</button></div>
+              <p class="cd-hint">New card charges wait here. Add puts them in Data; nothing counts until you do.</p>
+              <ul class="list cd-list" id="cdTodo"></ul>
+            </div>
+
+            <div class="cd-h"><h3 id="cdMonthH">On card</h3></div>
+            <ul class="list cd-list" id="cdList"></ul>
+
+            <div id="cdBadWrap" hidden>
+              <div class="cd-h"><h3>Emails the rules couldn't read</h3></div>
+              <ul class="list cd-list" id="cdBad"></ul>
+            </div>
+          </div>
         </section>
       </div>
     </main>
