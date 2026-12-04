@@ -497,7 +497,7 @@ async function start(store) {
   try { const d = JSON.parse(localStorage.getItem("jp:draft")); if (d) { $("#fName").value = d.n || ""; $("#fAmt").value = d.a || ""; if (d.c && CAT[d.c]) selectCat(d.c); } } catch {}
 
   store.onChange((list) => { S.entries = list; render(); });
-  store.onCard((c) => { S.card = c; renderCard(); if (!S.cardPulled) pullCard(); });
+  store.onCard((c) => { S.card = c; renderSummary(); renderCard(); if (!S.cardPulled) pullCard(); });
   if (store.cloud) { S.meta = { ...(store.cachedMeta || {}) }; store.emit(); render(); }
   await store.watch(neededMonths());
   const meta = await store.loadMeta();
@@ -600,22 +600,40 @@ function nameCharts() {
   });
 }
 
+// what you owe on the card and have not paid yet: card limit − CardX's latest "credit left" (null if unknown)
+function cardOwed() {
+  const lim = S.meta?.cardLimit, last = cardLatest();
+  if (!(Number.isFinite(lim) && lim > 0) || !last) return null;
+  return Math.round((lim - last.lim) * 100) / 100;
+}
+
+// Two views of the same month:
+//  main     = before the card owed is taken off (the card bill is paid later)
+//  after    = after the card bill: Month left as the data says (card charges count as spent)
+// main = after + owed, so a new card charge leaves main unchanged (bank unchanged) and paying the bill lowers it.
 function renderSummary() {
   const s = todayStats();
+  const owed = cardOwed() || 0;
+  const per = (left, d) => d > 0 ? left / d : left;
+  const budget = s.budget + owed / s.daysLeft;
+  const leftToday = budget - s.spentToday, monthLeft = s.monthLeft + owed;
   const lt = $("#sLeftToday");
-  lt.textContent = fmt(s.leftToday);
-  lt.classList.toggle("neg", s.leftToday < 0);
+  lt.textContent = fmt(leftToday);
+  lt.classList.toggle("neg", leftToday < 0);
   $("#sSpentToday").textContent = fmt(s.spentToday);
-  $("#sMonthLeft").textContent = fmt(s.monthLeft);
+  $("#sMonthLeft").textContent = fmt(monthLeft);
   const after = s.daysLeft - 1;                      // days after today
   $("#sBudget").textContent = after > 0
-    ? `Today's budget ${fmt(s.budget)} · from tomorrow ${fmt(s.monthLeft / after)}/day`
-    : `Today's budget ${fmt(s.budget)} · last day of the month`;
-  $("#sDaysLeft").textContent = `${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left`;
-  const pct = s.budget > 0 ? Math.min(100, (s.spentToday / s.budget) * 100) : s.spentToday > 0 ? 100 : 0;
+    ? `Today's budget ${fmt(budget)} · from tomorrow ${fmt(monthLeft / after)}/day`
+    : `Today's budget ${fmt(budget)} · last day of the month`;
+  const cb = $("#sBudgetCard");
+  cb.hidden = !owed;
+  if (owed) cb.textContent = `After card bill: today ${fmt(s.budget)}${after > 0 ? ` · then ${fmt(per(s.monthLeft, after))}/day` : ""}`;
+  $("#sDaysLeft").textContent = `${s.daysLeft} day${s.daysLeft === 1 ? "" : "s"} left` + (owed ? ` · ${fmt(s.monthLeft)} after card` : "");
+  const pct = budget > 0 ? Math.min(100, (s.spentToday / budget) * 100) : s.spentToday > 0 ? 100 : 0;
   const bar = $("#sBar");
   bar.style.width = pct + "%";
-  bar.classList.toggle("over", s.leftToday < 0);
+  bar.classList.toggle("over", leftToday < 0);
 }
 
 function renderCats() {
@@ -2024,7 +2042,7 @@ function wireCard() {
     if (!Number.isFinite(lim) || lim <= 0) { $("#cdLim").focus(); return; }
     S.meta.cardLimit = lim; S.cdLimEdit = false;
     S.store.setMeta({ cardLimit: lim }).catch(() => {});
-    renderCard();
+    renderSummary(); renderCard();
   });
   $("#cdBody").addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-cact]"); if (!b) return;
