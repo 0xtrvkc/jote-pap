@@ -389,11 +389,15 @@ async function boot() {
 
   $("#bootMsg").textContent = "Loading sign-in...";
   const base = `https://www.gstatic.com/firebasejs/${FB_VER}`;
-  const [appM, authM, dbM] = await Promise.all([
-    import(`${base}/firebase-app.js`),
-    import(`${base}/firebase-auth.js`),
-    import(`${base}/firebase-database.js`),
-  ]);
+  // one after another: Safari can fail to link Firebase's modules when they load at the same time
+  // ("Importing binding name ... is not found"), so firebase-app goes first
+  let appM, authM, dbM;
+  try {
+    appM = await import(`${base}/firebase-app.js`);
+    authM = await import(`${base}/firebase-auth.js`);
+    dbM = await import(`${base}/firebase-database.js`);
+  } catch (e) { e.fbLoad = true; throw e; }
+  sessionStorage.removeItem("jp:fbretry");
   const app = appM.initializeApp(cfg.firebase);
   const auth = authM.getAuth(app);
   const db = dbM.getDatabase(app);
@@ -2412,7 +2416,9 @@ $("#landing").addEventListener("click", (e) => {
     if (fbAuth) googleSignIn(); else $("#ldNote").textContent = "Google sign-in is not set up on this copy. Use \"Try it now\" instead.";
   } else startLocal();
 });
-boot().catch((e) => { console.error(e); showLogin(); $("#loginNote").textContent = $("#ldNote").textContent = "Could not load sign-in: " + e.message; });
+boot().catch((e) => { console.error(e);
+  // a failed module load sticks for the whole page, so reload once on our own before showing the error
+  if (e.fbLoad && navigator.onLine && !sessionStorage.getItem("jp:fbretry")) { sessionStorage.setItem("jp:fbretry", "1"); location.reload(); return; } showLogin(); $("#loginNote").textContent = $("#ldNote").textContent = "Could not load sign-in: " + e.message; });
 
 if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
 
