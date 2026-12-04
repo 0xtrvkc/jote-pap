@@ -656,6 +656,12 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .cd-big b { font-family: var(--f-head); font-size: 1.9rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cd-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: .82rem; }
 .cd-facts b { font-family: var(--f-head); }
+.cd-limbtn { background: none; border: 0; padding: 0; color: #fff; font: inherit; text-decoration: underline; cursor: pointer; }
+.cd-limhint { margin: 2px 0 0; font-size: .8rem; }
+.cd-lim { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .82rem; }
+.cd-lim .inp { width: 9em; padding: 6px 8px; font-size: .95rem; color: var(--ink); background: #fff; }
+.cd-lim .btn { color: var(--ink); background: var(--yellow); }
+.cd-lim .btn-ghost { background: #fff; }
 .cd-state { margin: 8px 2px 0; font-size: .8rem; color: var(--ink-3); min-height: 1em; }
 .cd-state:empty { display: none; }
 .cd-state.err { color: var(--red-d); }

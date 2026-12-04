@@ -1963,12 +1963,26 @@ function renderCard() {
   const total = mine.reduce((s, [, r]) => s + (cardTHB(r) || 0), 0);
   const noBaht = mine.filter(([, r]) => cardTHB(r) == null).length;
   const latest = all.filter(([, r]) => r.lim != null).sort((a, b) => b[1].t - a[1].t)[0]?.[1];
-  $("#cdSum").innerHTML = `
+  // the big number is what you owe on the card now (not paid yet): limit − CardX's latest "credit left";
+  // this month's charges (already counted as spent in Data) sit under it
+  const lim = S.meta.cardLimit, hasLim = Number.isFinite(lim) && lim > 0;
+  const owed = hasLim && latest ? Math.round((lim - latest.lim) * 100) / 100 : null;
+  const when = latest ? fmtDate(latest.d).replace(/^\S+ /, "") : "";
+  const limForm = `<form class="cd-lim" id="cdLimForm"><label for="cdLim">Card limit</label>
+      <input class="inp" id="cdLim" inputmode="decimal" placeholder="e.g. 35000" value="${hasLim ? lim : ""}" autocomplete="off" />
+      <button class="btn sm" type="submit">Save</button>${hasLim ? `<button class="btn btn-ghost sm" type="button" data-lim="cancel">Cancel</button>` : ""}</form>`;
+  $("#cdSum").innerHTML = owed != null ? `
+    <div class="cd-big"><small>Owed on card · not paid yet</small><b>${fmt(owed)}</b></div>
+    <div class="cd-facts">
+      <span>${monthName(m)} spend <b>${fmt(total)}</b> · ${mine.length} charge${mine.length === 1 ? "" : "s"}${noBaht ? ` · ${noBaht} in other currency` : ""}</span>
+      <span>Credit left <b>${fmt(latest.lim)}</b> of ${fmt(lim)} (${when})</span>
+      ${S.cdLimEdit ? "" : `<button class="cd-limbtn" type="button" data-lim="edit">Change limit</button>`}
+    </div>${S.cdLimEdit ? limForm : ""}` : `
     <div class="cd-big"><small>Card spend · ${monthName(m)}</small><b>${fmt(total)}</b></div>
     <div class="cd-facts">
       <span><b>${mine.length}</b> charge${mine.length === 1 ? "" : "s"}${noBaht ? ` · ${noBaht} in other currency` : ""}</span>
-      ${latest ? `<span>Credit left <b>${fmt(latest.lim)}</b> (${fmtDate(latest.d).replace(/^\S+ /, "")})</span>` : ""}
-    </div>`;
+      ${latest ? `<span>Credit left <b>${fmt(latest.lim)}</b> (${when})</span>` : ""}
+    </div>${latest ? `<p class="cd-limhint">Type your card limit to see the full amount you owe, not just this month.</p>${limForm}` : ""}`;
   paintCardState();
 
   $("#cdTodoWrap").hidden = !todo.length;
@@ -1998,6 +2012,20 @@ function wireCard() {
     $("#cdUrl").value = ""; $("#cdKey").value = ""; S.cardState = ""; renderCard();
   });
   $("#cdAll").addEventListener("click", cardAddAll);
+  $("#cdSum").addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-lim]"); if (!b) return;
+    S.cdLimEdit = b.dataset.lim === "edit"; renderCard();
+    if (S.cdLimEdit) $("#cdLim")?.focus();
+  });
+  $("#cdSum").addEventListener("submit", (ev) => {
+    if (ev.target.id !== "cdLimForm") return;
+    ev.preventDefault();
+    const lim = parseAmount($("#cdLim").value);
+    if (!Number.isFinite(lim) || lim <= 0) { $("#cdLim").focus(); return; }
+    S.meta.cardLimit = lim; S.cdLimEdit = false;
+    S.store.setMeta({ cardLimit: lim }).catch(() => {});
+    renderCard();
+  });
   $("#cdBody").addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-cact]"); if (!b) return;
     const id = b.closest("[data-cid]")?.dataset.cid; if (!id) return;

@@ -18,7 +18,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
   - Tap a row to edit or delete it; on a phone you come back to the table after saving.
   - **Export CSV** downloads exactly the rows you see.
 - **Credit card.** Reads the CardX alert emails ("แจ้งการทำรายการผ่านบัตรที่ลงท้ายด้วย …") with fixed rules, no AI. The shop, amount, currency, date and credit left are pulled out of the email text.
-  - The blue box shows how much went on the card in the month picked in the top bar, and the credit left from the latest email.
+  - The blue box shows what you owe on the card now and have not paid yet (card limit − the latest "credit left"), across all months. Type the card limit once in the box (or in Set my balance). Under it: this month's card spend and the credit left. Without a limit it shows only this month's card spend.
   - New charges wait in **To check**. Nothing counts in your budget until you press its button, so you can verify each one first. **Add all** does them all at once.
   - Each charge says what pressing its button will do:
     - **Link**: you already typed the same amount within a day (for example "socks ฿115" for a SHOPEE ฿115 charge). The two are tied together and nothing is counted twice.
