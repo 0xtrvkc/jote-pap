@@ -212,7 +212,7 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .chip:active { background: var(--yellow); }
 
 /* ---------- Sections nav ---------- */
-.tabs { display: grid; grid-template-columns: repeat(5, 1fr); }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); }
 .tab { position: relative; }
 .tab-n { position: absolute; top: 2px; right: calc(50% - 22px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--red); color: #fff; font-size: .7rem; line-height: 18px; text-align: center; }
 .tab {
@@ -335,7 +335,6 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
   body { padding-bottom: calc(var(--nav-h) + var(--safe-b)); }
   .pane { display: none !important; }
   body[data-tab="today"] .pane[data-pane="today"],
-  body[data-tab="month"] .pane[data-pane="month"],
   body[data-tab="data"] .pane[data-pane="data"],
   body[data-tab="card"] .pane[data-pane="card"],
   body[data-tab="insights"] .pane[data-pane="insights"] { display: block !important; }
@@ -364,9 +363,9 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 
 /* ---------- Desktop: entry on the left, analysis on the right ---------- */
 @media (min-width: 1024px) {
-  /* right column switches between Insights, Month and Data; Today stays on the left */
+  /* right column switches between Insights, Data and Card; Today stays on the left */
   .tabs {
-    grid-template-columns: repeat(4, 1fr); margin-bottom: 14px;
+    grid-template-columns: repeat(3, 1fr); margin-bottom: 14px;
     border: var(--bw) solid var(--line); border-radius: 999px; background: var(--card); padding: 4px; gap: 4px; box-shadow: var(--shadow-sm);
   }
   .tab[data-tab="today"] { display: none; }
@@ -377,7 +376,6 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
   .col-side .pane { display: none; }
   body[data-tab="today"] .col-side .pane[data-pane="insights"],
   body[data-tab="insights"] .col-side .pane[data-pane="insights"] { display: grid; }
-  body[data-tab="month"] .col-side .pane[data-pane="month"],
   body[data-tab="data"] .col-side .pane[data-pane="data"],
   body[data-tab="card"] .col-side .pane[data-pane="card"] { display: block; }
   .layout {
@@ -703,3 +701,20 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 @media (max-width: 480px) { .cd-sg, .cd-act, .cd-to { margin-left: 0; } .cd-form, .cd-it.done .cd-form { margin-left: 0; grid-template-columns: 1fr; } }
 .dt .cardmark { display: inline-block; margin-left: 6px; padding: 0 5px; border-radius: 6px; background: var(--soft); border: 1px solid #cfcbbd; font-size: .68rem; font-weight: 600; color: var(--ink-2); vertical-align: 1px; }
 .cd-a small { display: block; text-align: right; font-family: var(--f-body); font-weight: 500; font-size: .7rem; color: var(--ink-3); }
+
+/* Set my balance */
+.bal { display: grid; gap: 8px; margin: 6px 0 4px; }
+.bal > label { display: grid; gap: 2px; font-size: .8rem; color: var(--ink-2); font-weight: 600; }
+.bal > label small { font-weight: 400; color: var(--ink-3); }
+.bal .inp { padding: 8px 10px; font-size: 1rem; }
+.bal-from { margin: -2px 0 0; }
+.bal-list { border: 2px solid var(--line); border-radius: 12px; padding: 4px 10px 6px; margin: 0; display: grid; }
+.bal-list legend { font-size: .78rem; font-weight: 700; padding: 0 4px; }
+.bal-chk { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 6px; min-height: 32px; font-size: .88rem; cursor: pointer; }
+.bal-chk input { width: 18px; height: 18px; accent-color: var(--blue); }
+.bal-chk b { font-variant-numeric: tabular-nums; }
+.bal-out { background: var(--soft); border: 2px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: .85rem; display: grid; gap: 2px; }
+.bal-out > div { display: flex; justify-content: space-between; gap: 8px; }
+.bal-out b { font-variant-numeric: tabular-nums; }
+.bal-tot { border-top: 2px solid var(--line); margin-top: 4px; padding-top: 4px; font-weight: 700; }
+.bal-out p { margin: 4px 0 0; }

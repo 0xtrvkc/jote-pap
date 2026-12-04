@@ -288,7 +288,6 @@
         <!-- Sections: a bottom bar on phones, a switch above the right column on computers -->
         <nav class="tabs" id="tabs" aria-label="Sections">
           <button class="tab on" data-tab="today" type="button" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/></svg><span>Today</span></button>
-          <button class="tab" data-tab="month" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><span>Month</span></button>
           <button class="tab" data-tab="data" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M4 15h16M10 10v10"/></svg><span>Data</span></button>
           <button class="tab" data-tab="card" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Card</span><b class="tab-n" id="cardBadge" hidden></b></button>
           <button class="tab" data-tab="insights" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V11M12 20V5M19 20v-6"/></svg><span>Insights</span></button>
@@ -386,14 +385,6 @@
             <div class="dk-h"><span>Category risk</span><span class="dk-sub">swing share = how much of your day-to-day ups and downs comes from it</span></div>
             <table class="dk-t" id="dpRisk"></table>
           </div>
-        </section>
-
-        <section class="card pane" data-pane="month" aria-labelledby="monthTitle">
-          <div class="pane-h">
-            <h2 id="monthTitle">Month spending</h2>
-            <span class="muted" id="monthCount"></span>
-          </div>
-          <div id="listMonth"></div>
         </section>
 
         <section class="card pane dpane" data-pane="data" aria-labelledby="dtTitle">
@@ -527,6 +518,18 @@
       <button class="btn btn-add sm" id="btnTplSave" type="button">Save template</button>
     </div>
     <button class="btn btn-ghost sm wide" id="btnTplApply" type="button">Add missing template items to this month</button>
+    <h3>Set my balance</h3>
+    <p class="muted small">Type what your bank and card say now. The app changes one "Balance fix" entry so Month left matches the money you really have.</p>
+    <form class="bal" id="balForm" novalidate>
+      <label><span>Bank balance</span><input class="inp" id="balBank" inputmode="decimal" placeholder="0.00" autocomplete="off" /></label>
+      <label><span>Card debt</span><input class="inp" id="balDebt" inputmode="decimal" placeholder="0.00" autocomplete="off" /></label>
+      <label><span>Card limit <small>(optional: fills in card debt from CardX's "credit left")</small></span><input class="inp" id="balLimit" inputmode="decimal" placeholder="e.g. 35000" autocomplete="off" /></label>
+      <p class="muted small bal-from" id="balFrom" hidden></p>
+      <fieldset class="bal-list" id="balBills" hidden><legend>Bills this month · untick any not paid yet</legend></fieldset>
+      <fieldset class="bal-list" id="balIncome" hidden><legend>Income this month · untick any not received yet</legend></fieldset>
+      <div class="bal-out" id="balOut" role="status"></div>
+      <button class="btn btn-add sm wide" id="balSave" type="submit">Set balance</button>
+    </form>
     <h3>Data</h3>
     <button class="btn btn-ghost sm wide" id="btnCheck" type="button">Check my data</button>
     <p class="muted small check-out" id="checkOut" role="status" hidden></p>

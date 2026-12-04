@@ -586,7 +586,6 @@ function render() {
   renderSummary();
   renderSuggestions();
   renderToday();
-  renderMonth();
   renderChat();
   renderInsights();
   if (S.tab === "data") renderData();
@@ -857,19 +856,6 @@ function renderDay() {
   $("#btnDayToday").hidden = d === t;
   $("#listDay").innerHTML = list.length ? list.map((e) => itemHTML(e)).join("")
     : `<li class="empty">${d === t ? "Nothing spent yet today." : "Nothing spent this day."}</li>`;
-}
-
-function renderMonth() {
-  const m = S.view;
-  const list = inMonth(m);
-  const spend = list.filter((e) => SPEND.has(e.cat)).sort(byNewest);
-  $("#monthCount").textContent = `${spend.length} items · ${fmt(sumBy(spend, () => true))}`;
-  const days = new Map();
-  spend.forEach((e) => { if (!days.has(e.date)) days.set(e.date, []); days.get(e.date).push(e); });
-  $("#listMonth").innerHTML = spend.length ? [...days].map(([d, es]) => `
-    <div class="day-h"><span>${fmtDate(d)}</span><span>${fmt(sumBy(es, () => true))}</span></div>
-    <ul class="list">${es.map((e) => itemHTML(e)).join("")}</ul>`).join("")
-    : `<p class="empty">No spending recorded in ${monthName(m)}.</p>`;
 }
 
 function svgEl(w, h, inner) { return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img">${inner}</svg>`; }
@@ -1535,6 +1521,7 @@ function openSheet() {
   $("#localNote").hidden = !(S.store instanceof LocalStore);
   paintDeviceCopy();
   renderTpl(S.meta.template || []);
+  renderBal();
   $("#sheet").hidden = false; $("#sheetBg").hidden = false;
 }
 function closeSheet() { $("#sheet").hidden = true; $("#sheetBg").hidden = true; }
@@ -2042,6 +2029,105 @@ function wireCard() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pullCard(); });
 }
 
+/* =========================================================
+   Set my balance
+   money you really have  F = bank − card debt − bills not paid yet + income not received yet + card charges still in To check
+   new Balance fix        A' = A + (Month left − F)          so Month left becomes F
+   ========================================================= */
+const balMonth = () => monthOf(todayKey());
+const balEntry = () => { const id = S.meta.balFix?.[balMonth()]; return id ? S.store.get(id) : null; };
+const cardLatest = () => cardEntries().filter(([, r]) => r.lim != null).sort((a, b) => b[1].t - a[1].t)[0]?.[1];
+function balParts() {
+  const m = balMonth(), list = inMonth(m);
+  const bills = list.filter((e) => (e.cat === "fixed" || e.cat === "saving") && amt(e) > 0 && !e.card).sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name));
+  const income = list.filter((e) => e.cat === "income" && amt(e) > 0);
+  // charges already in the card debt that will be added to this month later: not taken off twice
+  // (only what pressing its button would add: a link adds nothing, filling a bill adds the difference)
+  const adds = (id, r) => {
+    const a = cardTHB(r); if (a == null) return 0;
+    const sg = cardSuggest(id, r);
+    if (sg.kind === "link") return 0;
+    const fe = sg.kind === "fixed" ? fixedEntry(m, sg.name) : null;
+    return fe && !fe.card ? a - amt(fe) : a;
+  };
+  const waiting = cardEntries().filter(([, r]) => r.st === "new" && r.d && monthOf(r.d) === m).reduce((a, [id, r]) => a + adds(id, r), 0);
+  return { bills, income, waiting };
+}
+function renderBal() {
+  const { bills, income } = balParts();
+  const lim = S.meta.cardLimit;
+  $("#balLimit").value = lim ?? "";
+  const box = (e, kind) => `<label class="bal-chk"><input type="checkbox" data-bal="${kind}" data-id="${e.id}" checked /><span>${esc(e.name)}</span><b>${fmt(amt(e))}</b></label>`;
+  $("#balBills").hidden = !bills.length;
+  $("#balBills").innerHTML = `<legend>Bills this month · untick any not paid yet</legend>${bills.map((e) => box(e, "bill")).join("")}`;
+  $("#balIncome").hidden = !income.length;
+  $("#balIncome").innerHTML = `<legend>Income this month · untick any not received yet</legend>${income.map((e) => box(e, "inc")).join("")}`;
+  balDebtFromCard(true);
+  balPreview();
+}
+// card debt = limit − the latest "credit left" from CardX, when the limit is known
+function balDebtFromCard(onlyIfEmpty) {
+  const lim = parseAmount($("#balLimit").value), last = cardLatest();
+  const ok = Number.isFinite(lim) && lim > 0 && last;
+  $("#balFrom").hidden = !ok;
+  if (!ok) return;
+  const debt = Math.round((lim - last.lim) * 100) / 100;
+  $("#balFrom").textContent = `From CardX: limit ${fmt(lim)} − credit left ${fmt(last.lim)} (${fmtDate(last.d)}) = ${fmt(debt)}`;
+  if (!onlyIfEmpty || !$("#balDebt").value) $("#balDebt").value = debt.toFixed(2);
+}
+function balCalc() {
+  const bank = parseAmount($("#balBank").value), debt = parseAmount($("#balDebt").value || "0");
+  if (!Number.isFinite(bank) || !Number.isFinite(debt)) return null;
+  const { bills, income, waiting } = balParts();
+  const off = (kind) => new Set([...document.querySelectorAll(`[data-bal="${kind}"]:not(:checked)`)].map((x) => x.dataset.id));
+  const ub = off("bill"), ui = off("inc");
+  const unpaid = bills.filter((e) => ub.has(e.id)).reduce((a, e) => a + amt(e), 0);
+  const toCome = income.filter((e) => ui.has(e.id)).reduce((a, e) => a + amt(e), 0);
+  const real = bank - debt - unpaid + toCome + waiting;
+  const left = todayStats().monthLeft;
+  const a0 = amt(balEntry() || {});
+  const a1 = Math.round((a0 + left - real) * 100) / 100;
+  return { bank, debt, unpaid, toCome, waiting, real, left, a0, a1 };
+}
+function balPreview() {
+  const c = balCalc(), out = $("#balOut");
+  $("#balSave").disabled = !c;
+  if (!c) { out.innerHTML = `<span class="muted small">Type your bank balance to see the result.</span>`; return; }
+  const line = (label, v, sign) => `<div><span>${label}</span><b>${sign}${fmt(Math.abs(v))}</b></div>`;
+  out.innerHTML = `
+    ${line("Bank", c.bank, "")}
+    ${line("Card debt", c.debt, "− ")}
+    ${c.unpaid ? line("Bills not paid yet", c.unpaid, "− ") : ""}
+    ${c.toCome ? line("Income still to come", c.toCome, "+ ") : ""}
+    ${c.waiting ? line("Card charges waiting in To check", c.waiting, "+ ") : ""}
+    <div class="bal-tot"><span>You really have</span><b>${fmt(c.real)}</b></div>
+    <p class="muted small">Month left now ${fmt(c.left)} → ${fmt(c.real)}. Balance fix ${fmt(c.a0)} → ${fmt(c.a1)}${c.a1 < 0 ? " (money back)" : ""}.</p>`;
+}
+async function balSave(ev) {
+  ev.preventDefault();
+  const c = balCalc(); if (!c) { $("#balBank").focus(); return; }
+  const m = balMonth(), t = todayKey();
+  const lim = parseAmount($("#balLimit").value);
+  if (Number.isFinite(lim) && lim > 0 && lim !== S.meta.cardLimit) { S.meta.cardLimit = lim; S.store.setMeta({ cardLimit: lim }).catch(() => {}); }
+  const prev = balEntry();
+  const date = t.slice(8) === "01" ? t : addDays(t, -1);     // yesterday, so today's budget isn't eaten by it
+  const id = prev?.id || uid();
+  if (Math.abs(c.a1) < 0.005) { if (prev) await S.store.remove(id); }
+  else await S.store.put(id, { cat: "other", name: "Balance fix", amount: c.a1, date, ts: prev?.ts || Date.now() });
+  const map = { ...(S.meta.balFix || {}), [m]: id };
+  S.meta.balFix = map; await S.store.setMeta({ balFix: map });
+  render(); renderBal();
+  toast(`Month left is now ${fmt(todayStats().monthLeft)}`, "Undo", async () => {
+    if (prev) await S.store.put(id, prev); else await S.store.remove(id);
+    render(); if (!$("#sheet").hidden) renderBal();
+  });
+}
+function wireBal() {
+  $("#balForm").addEventListener("submit", balSave);
+  $("#balForm").addEventListener("input", (ev) => { if (ev.target.id === "balLimit") balDebtFromCard(false); balPreview(); });
+  $("#balForm").addEventListener("change", balPreview);
+}
+
 function wireUI() {
   $("#cats").addEventListener("click", (e) => { const b = e.target.closest("[data-cat]"); if (b) { selectCat(b.dataset.cat); $("#fName").focus(); } });
   $("#addForm").addEventListener("submit", submitForm);
@@ -2072,6 +2158,7 @@ function wireUI() {
   $("#tabs").addEventListener("click", (e) => { const t = e.target.closest("[data-tab]"); if (t) setTab(t.dataset.tab); });
   wireData();
   wireCard();
+  wireBal();
 
   const go = async (n) => { S.view = addMonths(S.view, n); render(); await S.store.watch(neededMonths()); await ensureSeeded(S.view); };
   $("#prevMonth").addEventListener("click", () => go(-1));

@@ -9,7 +9,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 - **Phone first.** The yellow box shows what you can still spend today. Add an entry in two taps: a category, then the amount. Names you use often come back as one-tap buttons, and amounts accept sums like `45+30`.
 - **Fixed & income chat.** The round yellow button holds rent, bills, salary and savings, shown as chat bubbles. Tap a number to change it, add or remove lines, and use the arrows to switch months. It always opens on the current month, and the red dot counts bills still waiting for an amount.
 - **Monthly template.** Fixed costs and salary are added on the 1st of each month. Water and electricity start blank so you can fill them in. Edit the template with the gear in the chat, or by tapping your avatar.
-- **Five sections.** On a phone, the bar at the bottom switches between **Today** (summary, add form and today's list, one compact line per entry), **Month**, **Data**, **Card** and **Insights**. On a computer, Today stays on the left and a switch above the right side picks Month, Data, Card or Insights.
+- **Four sections.** On a phone, the bar at the bottom switches between **Today** (summary, add form and today's list, one compact line per entry), **Data**, **Card** and **Insights**. On a computer, Today stays on the left and a switch above the right side picks Data, Card or Insights.
 - **Data table.** Every entry in one table: Date, Name, Category and Amount.
   - Each day has its own colour: red, blue and yellow tints in turn, with a strip of the full colour on the left. A day keeps its colour however you sort. When sorted by date, the date shows only on a day's first row.
   - Tap a column title to sort, tap again to reverse.
@@ -35,6 +35,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
   - Daily spend against the plan, with a 7-day average. Tap a day to list what was bought.
   - Categories against last month, a weekday profile, 6-month history and top items.
   - A deep dive: chance of finishing the month above zero, expected month-end balance with a 90% range, mean and standard deviation per day, a histogram, outlier days, a 60-day band and a 6-month calendar heatmap.
+- **Set my balance** (Settings). Type your bank balance and card debt (or your card limit once, and the debt comes from CardX's latest "credit left"). Untick any bill not paid yet or income not received yet. The app works out the money you really have (bank − card debt − unpaid bills + income still to come + card charges waiting in To check) and changes one "Balance fix" entry, dated yesterday, so Month left equals it.
 - **Fix mistakes.** Tap any entry to edit it; while editing there is also a Delete button. × deletes it with an undo. A negative amount in Etc. (`-50`) puts money back to correct what's left.
 - **Sync status.** The pill next to Today says where your entries are: *All synced*, *Saving*, *Offline* (saved on the phone, sent when you're back online), *Not saved*, or *Device only* in Try it now mode. Each added or edited row gets a small sticker until the server confirms it.
 - **Opening screen.** The app never opens to a blank page. If starting takes more than 8 seconds it says where it stopped and offers **Try again** and **Reload fresh copy** (which fetches the newest app files and keeps your data).
