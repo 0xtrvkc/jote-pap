@@ -2415,3 +2415,41 @@ $("#landing").addEventListener("click", (e) => {
 boot().catch((e) => { console.error(e); showLogin(); $("#loginNote").textContent = $("#ldNote").textContent = "Could not load sign-in: " + e.message; });
 
 if ("serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+/* ---------- pull down to refresh (the home-screen app has no reload button) ---------- */
+(() => {
+  const el = document.createElement("div");
+  el.className = "ptr"; el.setAttribute("aria-hidden", "true");
+  el.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5"/></svg>';
+  document.body.appendChild(el);
+  const MAX = 110, GO = 70;
+  let y0 = null, d = 0, busy = false;
+  const scrolled = (t) => {           // true when the finger is on something that can still scroll up
+    for (let n = t; n && n !== document.body; n = n.parentElement) if (n.scrollTop > 0) return true;
+    return false;
+  };
+  const paint = () => {
+    const p = Math.min(d / GO, 1);
+    el.style.transform = `translate(-50%, ${Math.min(d, MAX) - 48}px) rotate(${d * 3}deg)`;
+    el.style.opacity = p; el.classList.toggle("go", d >= GO);
+  };
+  addEventListener("touchstart", (e) => {
+    if (busy || e.touches.length !== 1 || scrollY > 0 || scrolled(e.target)) { y0 = null; return; }
+    if (e.target.closest("input, textarea, select, dialog, .sheet, .sheet-bg, .chat")) { y0 = null; return; }
+    y0 = e.touches[0].clientY; d = 0; el.style.transition = "none";
+  }, { passive: true });
+  addEventListener("touchmove", (e) => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0;
+    if (dy <= 0 || scrollY > 0) { if (d) { d = 0; paint(); } return; }
+    e.preventDefault(); d = dy * 0.5; paint();
+  }, { passive: false });
+  addEventListener("touchend", async () => {
+    if (y0 == null) return; y0 = null;
+    el.style.transition = "";
+    if (d < GO) { d = 0; paint(); return; }
+    busy = true; d = GO; paint(); el.classList.add("spin");
+    try { const r = await navigator.serviceWorker?.getRegistration(); await Promise.race([r?.update(), new Promise((ok) => setTimeout(ok, 1500))]); } catch {}
+    location.reload();
+  });
+})();

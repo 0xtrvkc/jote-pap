@@ -757,3 +757,12 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .bal-out b { font-variant-numeric: tabular-nums; }
 .bal-tot { border-top: 2px solid var(--line); margin-top: 4px; padding-top: 4px; font-weight: 700; }
 .bal-out p { margin: 4px 0 0; }
+
+/* pull down to refresh */
+.ptr { position: fixed; top: env(safe-area-inset-top, 0); left: 50%; z-index: 200; width: 40px; height: 40px; border-radius: 50%;
+  background: #fff; border: 2px solid var(--line); box-shadow: 0 3px 0 var(--line); display: grid; place-items: center;
+  opacity: 0; transform: translate(-50%, -48px); transition: transform .25s, opacity .25s; pointer-events: none; }
+.ptr svg { width: 20px; height: 20px; fill: none; stroke: var(--ink, #222); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.ptr.go { background: var(--yellow, #ffd23f); }
+.ptr.spin svg { animation: ptr-spin .7s linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
