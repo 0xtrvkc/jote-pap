@@ -1224,6 +1224,7 @@ function renderDeep(m, ctx) {
   drawTickets(m);
   drawHeat(m);
   drawRisk(H);
+  drawReadout(m, ctx, H, { mu, sd, n, expEnd, sdEnd, pOk, R });
 }
 
 // Month-end forecast: actual balance so far, then expected path with 1σ and 2σ cones.
@@ -1376,6 +1377,102 @@ function drawRisk(H) {
     <td>${kfmt(r.max)}</td><td>${pct(r.active / H.length)}</td>
     <td class="bar sm"><span><b style="width:${Math.max(0, Math.min(1, r.share || 0)) * 100}%;background:${DKC[r.id]}"></b></span></td><td>${pct(r.share)}</td></tr>`).join("")}</tbody>`
     : `<tbody><tr><td class="dk-empty">Needs a few days of history.</td></tr></tbody>`;
+}
+
+/* ---------- Readout: the numbers, written out ---------- */
+const lsq = (y) => {          // least squares y = a + b·x over x = 0..n-1, with the slope's t-statistic
+  const n = y.length, xm = (n - 1) / 2, ym = mean(y);
+  let sxx = 0, sxy = 0; y.forEach((v, i) => { sxx += (i - xm) ** 2; sxy += (i - xm) * (v - ym); });
+  const b = sxx ? sxy / sxx : 0, a = ym - b * xm;
+  const sse = y.reduce((p, v, i) => p + (v - a - b * i) ** 2, 0), sst = y.reduce((p, v) => p + (v - ym) ** 2, 0);
+  const se = n > 2 && sxx ? Math.sqrt(sse / (n - 2) / sxx) : 0;
+  return { b, t: se ? b / se : 0, r2: sst ? 1 - sse / sst : 0 };
+};
+const welch = (a, b) => { const v = sdev(a) ** 2 / a.length + sdev(b) ** 2 / b.length; return v ? (mean(a) - mean(b)) / Math.sqrt(v) : 0; };
+const acf1 = (a) => { const m = mean(a), d = a.reduce((p, v) => p + (v - m) ** 2, 0); let c = 0; for (let i = 1; i < a.length; i++) c += (a[i] - m) * (a[i - 1] - m); return d ? c / d : 0; };
+const gini = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length, t = s.reduce((p, v) => p + v, 0); return n && t ? s.reduce((p, v, i) => p + (2 * (i + 1) - n - 1) * v, 0) / (n * t) : 0; };
+const B$ = (n) => `<b>${fmt(n, { dec: 0 })}</b>`;
+const sig = (t) => (Math.abs(t) >= 2 ? "clear" : "noise");
+
+function drawReadout(m, { pool, spend, dim, elapsed, isCur }, H, { mu, sd, n, expEnd, sdEnd, pOk, R }) {
+  const out = [];
+  const add = (k, text, stat, c = "") => out.push(`<li class="${c}"><span class="rd-k">${k}</span><p>${text}</p>${stat ? `<small>${stat}</small>` : ""}</li>`);
+  const vals = H.map((d) => d.v);
+  $("#rdMeta").textContent = `${monthName(m).toUpperCase()} · ${n} DAY${n === 1 ? "" : "S"} OF HISTORY`;
+
+  // 1. where the month stands
+  if (pool > 0 || spend > 0) {
+    if (isCur && n >= 3) add("Position", `You've spent ${B$(spend)} of ${B$(pool)} (${pct(pool ? spend / pool : NaN)}) with ${pct(elapsed / dim)} of the month gone. At your usual rate the month ends at ${B$(expEnd)}, and the chance it ends at zero or better is <b>${pOk > 0.99 ? "over 99%" : pOk < 0.01 ? "under 1%" : pct(pOk)}</b>.`,
+      `90% range ${kfmt(expEnd - 1.645 * sdEnd)} … ${kfmt(expEnd + 1.645 * sdEnd)} · μ ${kfmt(mu)}/day, σ ${kfmt(sd)}, ${R} days left`, tone(pOk >= 0.7));
+    else if (!isCur && elapsed) add("Position", `The month closed with ${B$(pool - spend)} ${pool - spend >= 0 ? "left" : "over budget"}: ${B$(spend)} spent of ${B$(pool)} (${pct(pool ? spend / pool : NaN)}).`, "", tone(pool >= spend));
+  }
+
+  // 2. the pace you need from here
+  if (isCur && R > 0 && pool > 0) {
+    const need = (pool - spend) / R;
+    if (need <= 0) add("Required pace", `You're already ${B$(spend - pool)} over. Nothing more can be spent this month without going further under.`, "", "dn");
+    else if (n >= 3 && mu > 0) {
+      const gap = need / mu - 1;
+      add("Required pace", gap >= 0 ? `To end at zero you can average up to ${B$(need)} a day for the last ${R} days. That's <b>${pct(gap)}</b> more than you usually spend, so there's room.`
+        : `To end at zero you need to keep to ${B$(need)} a day for the last ${R} days. That's a <b>${pct(-gap)}</b> cut from your usual ${B$(mu)}.`,
+        `${quant(vals, 0) <= need ? `${pct(vals.filter((v) => v <= need).length / n)} of your past days were at or under that` : ""}`, tone(gap >= 0));
+    }
+  }
+
+  // 3. trend over the last 30 days
+  const T = vals.slice(-30);
+  if (T.length >= 10) {
+    const { b, t, r2 } = lsq(T), wk = b * 7;
+    add("Trend", Math.abs(t) < 2 ? `Daily spending has been <b>flat</b> over the last ${T.length} days. Any drift is within the noise.`
+      : `Daily spending is <b>${b > 0 ? "rising" : "falling"}</b>: about ${B$(Math.abs(wk))} a day ${b > 0 ? "more" : "less"} each week over the last ${T.length} days.`,
+      `OLS slope ${fmt(b, { sign: true, dec: 1 })}/day · t = ${t.toFixed(2)} (${sig(t)}) · R² ${r2.toFixed(2)}`, Math.abs(t) < 2 ? "" : tone(b < 0));
+  }
+
+  // 4. last 7 days against the 4 weeks before
+  if (vals.length >= 14) {
+    const a = vals.slice(-7), b = vals.slice(-35, -7), d = mean(b) ? mean(a) / mean(b) - 1 : NaN, t = welch(a, b);
+    if (Number.isFinite(d)) add("Last 7 days", `The past week averaged ${B$(mean(a))} a day, <b>${pct(Math.abs(d))} ${d >= 0 ? "above" : "below"}</b> the ${b.length} days before it${Math.abs(t) < 2 ? ", which is ordinary week-to-week wobble" : ""}.`,
+      `Welch t = ${t.toFixed(2)} (${sig(t)}) · prior μ ${kfmt(mean(b))}`, Math.abs(t) < 2 ? "" : tone(d < 0));
+  }
+
+  // 5. weekend effect
+  const we = H.filter((d) => [0, 6].includes(new Date(d.k + "T00:00:00").getDay())).map((d) => d.v);
+  const wd = H.filter((d) => ![0, 6].includes(new Date(d.k + "T00:00:00").getDay())).map((d) => d.v);
+  if (we.length >= 4 && wd.length >= 8 && mean(wd) > 0) {
+    const r = mean(we) / mean(wd), t = welch(we, wd);
+    add("Weekends", Math.abs(t) < 2 ? (Math.abs(r - 1) < 0.15 ? `Weekends and weekdays cost about the same (${B$(mean(we))} vs ${B$(mean(wd))} a day). There's no weekend effect.`
+      : `Weekends look ${r > 1 ? "pricier" : "cheaper"} (${B$(mean(we))} vs ${B$(mean(wd))} a day), but the days vary too much to call it a real pattern yet.`)
+      : `A weekend day costs <b>${r.toFixed(1)}×</b> a weekday (${B$(mean(we))} vs ${B$(mean(wd))}).${r > 1 ? ` Weekends are ${pct((we.length * mean(we)) / (we.length * mean(we) + wd.length * mean(wd)))} of spending on ${pct(we.length / H.length)} of the days.` : ""}`,
+      `Welch t = ${t.toFixed(2)} (${sig(t)}) · ${we.length} weekend vs ${wd.length} weekdays`);
+  }
+
+  // 6. persistence: does a heavy day predict the next one
+  if (n >= 14) {
+    const r = acf1(vals), band = 2 / Math.sqrt(n);
+    add("Day to day", Math.abs(r) < band ? `Each day is independent: a heavy day says nothing about tomorrow, so one splurge doesn't start a run.`
+      : r > 0 ? `Heavy days come in <b>runs</b>. After a big day, the next one tends to be big too, so watch the day after a splurge.`
+      : `Heavy days are followed by <b>lighter</b> ones. You tend to make up for a splurge the next day.`,
+      `lag-1 autocorrelation ${r.toFixed(2)} · noise band ±${band.toFixed(2)}`);
+  }
+
+  // 7. concentration of purchases this month
+  const tx = inMonth(m).filter((e) => SPEND.has(e.cat) && amt(e) > 0).map(amt).sort((x, y) => y - x);
+  if (tx.length >= 5) {
+    const k = Math.max(1, Math.round(tx.length * 0.1)), tot = tx.reduce((p, v) => p + v, 0), top = tx.slice(0, k).reduce((p, v) => p + v, 0), g = gini(tx);
+    add("Big tickets", `Your ${k > 1 ? `biggest ${k} purchases` : "single biggest purchase"} (top 10%) took <b>${pct(top / tot)}</b> of the money, and the median purchase was ${B$(quant(tx, 0.5))}. ${g > 0.5 ? "A few large buys drive the month, so cut those first." : "Spending is spread across many small buys, so habits matter more than one-offs."}`,
+      `${tx.length} purchases · Gini ${g.toFixed(2)} (0 = all equal, 1 = one buy is everything)`);
+  }
+
+  // 8. the category that drives the swings, and quiet days
+  if (n >= 7 && sd > 0) {
+    const tot = vals, mt = mean(tot), vt = sd ** 2;
+    const sh = ["food", "shopping", "other"].map((id) => { const a = H.map((d) => d.c[id]), am = mean(a); return { id, s: a.reduce((p, v, i) => p + (v - am) * (tot[i] - mt), 0) / (a.length - 1) / vt, mu: am }; }).sort((x, y) => y.s - x.s);
+    const zero = vals.filter((v) => v === 0).length;
+    add("Driver", `<b>${CAT[sh[0].id].label}</b> accounts for ${pct(sh[0].s)} of your day-to-day swings, averaging ${B$(sh[0].mu)} a day. Steadying it would do the most for predictability.${zero ? ` You had ${zero} no-spend day${zero > 1 ? "s" : ""} (${pct(zero / n)}).` : ""}`,
+      sh.map((r) => `${CAT[r.id].label} ${pct(r.s)}`).join(" · "));
+  }
+
+  $("#rdList").innerHTML = out.length ? out.join("") : `<li class="dk-empty">Add a week or two of spending and the readout will fill in.</li>`;
 }
 
 /* =========================================================
