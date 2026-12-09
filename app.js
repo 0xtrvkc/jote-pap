@@ -2251,8 +2251,9 @@ function wireCard() {
     if (!p) { note.textContent = "Couldn't read that. Paste the whole CardX email text, with the card number, amount and date."; return; }
     const sig = (r) => [r.m, r.a, r.cur, r.d, r.lim, r.rf].join("|");
     if (Object.values(S.card || {}).some((r) => r.m && r.st !== "del" && sig(r) === sig(p))) { note.textContent = "That one is already here."; return; }
-    // no email time in pasted text: noon on its day, so it sorts with the charge emails of that day
-    const t = new Date(`${p.d}T12:00:00`).getTime();
+    // no email time in pasted text: the time you paste it. A refund shows up in CardX's "credit left" only from the
+    // emails after it, and it is usually pasted soon after it arrives (its own date can be days before the email)
+    const t = Date.now();
     await S.store.writeCard({ [`paste-${uid()}`]: { ...p, t, st: "new" } });
     $("#cdPasteText").value = ""; note.textContent = ""; $("#cdPaste").open = false;
     toast(`${p.rf ? "Refund" : "Charge"} ${fmt(p.a)} from ${cardName(p.m)}: now in To check`);
