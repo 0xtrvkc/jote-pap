@@ -606,9 +606,9 @@ function nameCharts() {
 
 // what you owe on the card and have not paid yet: card limit − CardX's latest "credit left" (null if unknown)
 function cardOwed() {
-  const lim = S.meta?.cardLimit, last = cardLatest();
-  if (!(Number.isFinite(lim) && lim > 0) || !last) return null;
-  return Math.round((lim - last.lim) * 100) / 100;
+  const lim = S.meta?.cardLimit;
+  if (!(Number.isFinite(lim) && lim > 0)) return null;
+  return cardDebt(lim);
 }
 
 // Two views of the same month:
@@ -1844,13 +1844,19 @@ function wireData() {
 const TH_MON = { "ม.ค.": 1, "ก.พ.": 2, "มี.ค.": 3, "เม.ย.": 4, "พ.ค.": 5, "มิ.ย.": 6, "ก.ค.": 7, "ส.ค.": 8, "ก.ย.": 9, "ต.ค.": 10, "พ.ย.": 11, "ธ.ค.": 12 };
 const num = (x) => Number(String(x).replace(/,/g, ""));
 // "...ผ่านบัตรที่ลงท้ายด้วย 8464 ที่ SHOPEE ยอดเงิน 115.00 บ. เมื่อ 3 ธ.ค. 69 คุณมีวงเงินคงเหลือใช้ได้ 29,557.84 บ."
+// refund: "...ที่ลงท้ายด้วย 8464 มีรายการคืนเงินสำเร็จ จำนวน 524.50 บ. จาก WL *STEAM PURCHASE BELLEVUE USA เมื่อวันที่ 8 ธ.ค. 69"
+const cardDay = (dd, mon, yy, t) => {
+  let y = Number(yy); if (y < 100) y += 2500; if (y > 2400) y -= 543;   // 69 = 2569 BE = 2026
+  const mo = TH_MON[mon];
+  return mo ? `${y}-${pad(mo)}-${pad(Number(dd))}` : dayKey(new Date(t || Date.now()));
+};
 function parseCardMail(text, t) {
   const s = String(text || "").replace(/\s+/g, " ");
+  const rf = s.match(/ลงท้ายด้วย\s*(\d{4})\s*มีรายการคืนเงินสำเร็จ\s*จำนวน\s*([\d,]+(?:\.\d+)?)\s*(บ\.|บาท|[A-Z]{3})\s*จาก\s+(.+?)\s+เมื่อ(?:วันที่)?\s*(\d{1,2})\s*([ก-๙]{1,3}\.[ก-๙]{1,3}\.)\s*(\d{2,4})/);
+  if (rf) return { l4: rf[1], m: rf[4].trim(), a: num(rf[2]), cur: /^บ/.test(rf[3]) ? "THB" : rf[3], d: cardDay(rf[5], rf[6], rf[7], t), rf: 1 };
   const m = s.match(/ลงท้ายด้วย\s*(\d{4})\s*ที่\s+(.+?)\s+ยอดเงิน\s*([\d,]+(?:\.\d+)?)\s*(บ\.|บาท|[A-Z]{3})\s*เมื่อ\s*(\d{1,2})\s*([ก-๙]{1,3}\.[ก-๙]{1,3}\.)\s*(\d{2,4})/);
   if (!m) return null;
-  let y = Number(m[7]); if (y < 100) y += 2500; if (y > 2400) y -= 543;   // 69 = 2569 BE = 2026
-  const mo = TH_MON[m[6]];
-  const d = mo ? `${y}-${pad(mo)}-${pad(Number(m[5]))}` : dayKey(new Date(t || Date.now()));
+  const d = cardDay(m[5], m[6], m[7], t);
   const lim = s.match(/วงเงินคงเหลือใช้ได้\s*([\d,]+(?:\.\d+)?)/);
   return { l4: m[1], m: m[2].trim(), a: num(m[3]), cur: /^บ/.test(m[4]) ? "THB" : m[4], d, ...(lim ? { lim: num(lim[1]) } : {}) };
 }
@@ -1867,7 +1873,14 @@ const CARD_CATS = [
 ];
 const mkey = (m) => String(m).toUpperCase().replace(/[^A-Z0-9ก-๙]+/g, " ").trim();
 const cardName = (m) => (/7-?11|7-?ELEVEN/i.test(m) ? "7-11" : String(m).replace(/^TMN\s+/i, "").trim());
-const cardTHB = (r) => (r.thb != null ? r.thb : r.cur === "THB" ? r.a : null);
+const cardTHB = (r) => { const v = r.thb != null ? r.thb : r.cur === "THB" ? r.a : null; return v != null && r.rf ? -Math.abs(v) : v; };
+// what you owe on the card: limit − CardX's latest "credit left" − refunds that came after that email
+// (a refund email doesn't say the credit left; the next charge email's credit left already includes it)
+function cardDebt(lim) {
+  const last = cardLatest(); if (!last) return null;
+  const back = cardEntries().filter(([, r]) => r.rf && (r.t || 0) > last.t).reduce((a, [, r]) => a - (cardTHB(r) || 0), 0);
+  return Math.round((lim - last.lim - back) * 100) / 100;
+}
 const tplByName = (n) => (S.meta.template || []).find((t) => t.cat === "fixed" && t.name.toLowerCase() === String(n || "").toLowerCase());
 const dayGap = (a, b) => Math.abs(new Date(a + "T00:00:00") - new Date(b + "T00:00:00")) / 864e5;
 const cardEntries = () => Object.entries(S.card || {}).filter(([, r]) => r.st !== "del");
@@ -1881,6 +1894,13 @@ function cardNear(id, r, days) {
 }
 // the daily-spending version of the charge: a new entry with a category
 function cardNew(r) {
+  if (r.rf) {
+    if (r.c) return { kind: "new", cat: r.c === "fixed" ? "other" : r.c, name: r.n || `Refund · ${cardName(r.m)}` };
+    const k = mkey(r.m), orig = cardEntries().map(([, x]) => x).filter((x) => !x.rf && mkey(x.m) === k && x.e).sort((a, b) => b.t - a.t)[0];
+    const oe = orig && S.store.get(orig.e), learned = S.meta.cardMap?.[k], rule = CARD_CATS.find(([re]) => re.test(r.m));
+    const cat = (oe && SPEND.has(oe.cat) && oe.cat) || (learned && SPEND.has(learned.c) && learned.c) || (rule ? rule[1] : "other");
+    return { kind: "new", cat, name: `Refund · ${cardName(r.m)}` };
+  }
   if (r.c && r.c !== "fixed") return { kind: "new", cat: r.c, name: r.n || cardName(r.m) };
   const learned = S.meta.cardMap?.[mkey(r.m)];
   if (learned && learned.c !== "fixed") return { kind: "new", cat: learned.c, name: learned.n };
@@ -1891,6 +1911,11 @@ function cardNew(r) {
 const tplInShop = (m) => (S.meta.template || []).filter((t) => t.cat === "fixed" && mkey(t.name).length >= 3).find((t) => ` ${mkey(m)} `.includes(` ${mkey(t.name)} `));
 // what adding this charge would do: link to an entry typed by hand, fill a fixed cost, or add a new entry
 function cardSuggest(id, r) {
+  if (r.rf) {                                                         // a refund: a hand-typed refund entry, or money back
+    if (r.to?.startsWith("link:")) { const e = S.store.get(r.to.slice(5)); if (e) return { kind: "link", entry: e }; }
+    if (r.to !== "new" && !r.c && !r.nolink) { const near = cardNear(id, r, 3)[0]; if (near) return { kind: "link", entry: near }; }
+    return cardNew(r);
+  }
   if (r.to) {                                                         // the user's own choice in "Put in"
     if (r.to === "new") return cardNew(r);
     if (r.to.startsWith("fixed:") && tplByName(r.to.slice(6))) return { kind: "fixed", name: tplByName(r.to.slice(6)).name };
@@ -1912,10 +1937,10 @@ function cardToHTML(id, r) {
   const sg = cardSuggest(id, r), cur = cardTo(sg), dl = cardNew(r);
   const near = cardNear(id, r, 3);
   if (sg.kind === "link" && !near.some((e) => e.id === sg.entry.id)) near.unshift(sg.entry);
-  const fixed = (S.meta.template || []).filter((t) => t.cat === "fixed");
+  const fixed = r.rf ? [] : (S.meta.template || []).filter((t) => t.cat === "fixed");
   const opt = (v, label) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(label)}</option>`;
   return `<label class="cd-to"><span>Put in</span><select class="inp" data-cto>
-    <optgroup label="Daily spending">${opt("new", `New entry: ${CAT[dl.cat]?.label || "Etc."} · ${dl.name}`)}</optgroup>
+    <optgroup label="${r.rf ? "Money back" : "Daily spending"}">${opt("new", `New entry: ${CAT[dl.cat]?.label || "Etc."} · ${dl.name}`)}</optgroup>
     ${fixed.length ? `<optgroup label="Fixed &amp; income">${fixed.map((t) => opt(`fixed:${t.name}`, `${t.name}${t.amount != null && t.amount !== "" ? ` · ${fmt(Number(t.amount))}` : ""}`)).join("")}</optgroup>` : ""}
     ${near.length ? `<optgroup label="Already in Data">${near.map((e) => opt(`link:${e.id}`, `${e.name} · ${fmt(e.amount)} · ${fmtDate(e.date)}`)).join("")}</optgroup>` : ""}
   </select></label>`;
@@ -2033,9 +2058,9 @@ async function cardSave(id, f) {
   const n = f.n.value.trim() || cardName(r.m), c = f.c.value, a = parseAmount(f.a.value), d = f.d.value || r.d;
   const rec = { ...r, d };
   if (n !== cur.n || c !== cur.c) { rec.n = n; rec.c = c; delete rec.to; }
-  if (Number.isFinite(a) && a > 0) { if (a !== (r.cur === "THB" ? r.a : null)) rec.thb = a; else delete rec.thb; }
+  if (Number.isFinite(a) && a !== 0) { const v = r.rf ? Math.abs(a) : a; if (v !== (r.cur === "THB" ? r.a : null)) rec.thb = v; else delete rec.thb; }
   if (r.st === "added" && r.e && S.store.get(r.e)) await S.store.update(r.e, { name: n, cat: c, amount: cardTHB(rec), date: d });
-  if (rec.c) { const map = { ...(S.meta.cardMap || {}), [mkey(r.m)]: { c, n } }; S.meta.cardMap = map; S.store.setMeta({ cardMap: map }).catch(() => {}); }
+  if (rec.c && !r.rf) { const map = { ...(S.meta.cardMap || {}), [mkey(r.m)]: { c, n } }; S.meta.cardMap = map; S.store.setMeta({ cardMap: map }).catch(() => {}); }
   S.cardEdit = null;
   await S.store.writeCard({ [id]: clean(rec) });
   toast("Saved");
@@ -2062,7 +2087,7 @@ async function pullCard(force) {
       if (!j.ok) throw new Error(j.error === "bad-key" ? "The key doesn't match KEY in the script's settings." : j.error || "No answer");
       const add = {}; let last = S.meta.cardSince || 0;
       // the same charge twice (an email forwarded again): same shop, amount, day and credit left
-      const sig = (r) => [r.m, r.a, r.cur, r.d, r.lim].join("|");
+      const sig = (r) => [r.m, r.a, r.cur, r.d, r.lim, r.rf].join("|");
       const seen = new Set(Object.values(S.card).filter((r) => r.m).map(sig));
       for (const it of j.items || []) {
         last = Math.max(last, it.t);
@@ -2114,11 +2139,11 @@ function cardFormHTML(id, r) {
   const sg = cardSuggest(id, r);
   const e = r.st === "added" && r.e ? S.store.get(r.e) : null;
   const n = e?.name ?? (sg.kind === "link" ? sg.entry.name : sg.name), c = e?.cat ?? (sg.kind === "link" ? sg.entry.cat : sg.kind === "fixed" ? "fixed" : sg.cat);
-  const a = cardTHB(r);
+  const a = cardTHB(r) == null ? null : Math.abs(cardTHB(r));
   return `<form class="cd-form" data-cform="${id}">
     <label><span>Name</span><input class="inp" name="n" value="${esc(n)}" autocomplete="off" /></label>
     <label><span>Category</span><select class="inp" name="c">${CATS.map((x) => `<option value="${x.id}" ${x.id === c ? "selected" : ""}>${x.label}</option>`).join("")}</select></label>
-    <label><span>Baht${r.cur !== "THB" ? ` (card: ${r.a} ${esc(r.cur)})` : ""}</span><input class="inp" name="a" inputmode="decimal" value="${a ?? ""}" placeholder="0.00" /></label>
+    <label><span>${r.rf ? "Baht back" : "Baht"}${r.cur !== "THB" ? ` (card: ${r.a} ${esc(r.cur)})` : ""}</span><input class="inp" name="a" inputmode="decimal" value="${a ?? ""}" placeholder="0.00" /></label>
     <label><span>Date</span><input class="inp" type="date" name="d" value="${r.d}" /></label>
     <div class="cd-act">
       <button class="btn btn-add sm" type="submit">Save</button>
@@ -2129,25 +2154,26 @@ function cardFormHTML(id, r) {
   </form>`;
 }
 function cardItemHTML(id, r) {
-  const head = `<div class="cd-row"><span class="cd-d">${fmtDate(r.d).replace(/^\S+ /, "")}</span><b class="cd-m">${esc(r.m)}</b><span class="cd-a">${r.cur === "THB" ? fmt(r.a) : cardTHB(r) != null ? `${fmt(cardTHB(r))} <small>${r.a.toFixed(2)} ${esc(r.cur)}</small>` : `${r.a.toFixed(2)} ${esc(r.cur)}`}</span></div>`;
+  const rfTag = r.rf ? `<span class="cd-tag rf">Refund</span>` : "";
+  const head = `<div class="cd-row"><span class="cd-d">${fmtDate(r.d).replace(/^\S+ /, "")}</span><b class="cd-m">${rfTag}${esc(r.m)}</b><span class="cd-a${r.rf ? " rf" : ""}">${r.cur === "THB" ? fmt(cardTHB(r)) : cardTHB(r) != null ? `${fmt(cardTHB(r))} <small>${r.a.toFixed(2)} ${esc(r.cur)}</small>` : `${r.a.toFixed(2)} ${esc(r.cur)}`}</span></div>`;
   const form = S.cardSplit === id ? cardSplitHTML(id, r) : S.cardEdit === id ? cardFormHTML(id, r) : "";
   if (r.st === "new") {
     const s = cardSugHTML(id, r);
     return `<li class="cd-it todo" data-cid="${id}">${head}<div class="cd-sg">${s.text}</div>${form || `${cardTHB(r) != null ? cardToHTML(id, r) : ""}<div class="cd-act">
       <button class="btn btn-add sm" type="button" data-cact="ok">${s.btn}</button>
       <button class="btn btn-ghost sm" type="button" data-cact="edit">Edit</button>
-      ${cardTHB(r) != null ? `<button class="btn btn-ghost sm" type="button" data-cact="split">Split</button>` : ""}
+      ${cardTHB(r) != null && !r.rf ? `<button class="btn btn-ghost sm" type="button" data-cact="split">Split</button>` : ""}
       <button class="btn btn-ghost sm" type="button" data-cact="skip">Skip</button></div>`}</li>`;
   }
   const e = r.e ? S.store.get(r.e) : null;
   const parts = cardParts(r);
   const tag = r.st === "skip" ? `<span class="cd-tag skip">Skipped</span>` : parts.length ? `<span class="cd-tag ok">${parts.map((p) => `<i class="cd-dot" style="background:${CAT[p.cat]?.chip}" title="${CAT[p.cat]?.label || ""}"></i>${esc(p.name)}`).join(" · ")}</span>` : e ? `<span class="cd-tag ok"><i class="cd-dot" style="background:${CAT[e.cat]?.chip}" title="${CAT[e.cat]?.label || ""}"></i>${mkey(e.name) === mkey(r.m) ? `<span class="sr-only">${CAT[e.cat]?.label || ""}</span>` : esc(e.name)}</span>` : `<span class="cd-tag ok">Added</span>`;
-  const amt = r.cur === "THB" ? fmt(r.a) : cardTHB(r) != null ? fmt(cardTHB(r)) : `${r.a.toFixed(2)} ${esc(r.cur)}`;
+  const amt = r.cur === "THB" ? fmt(cardTHB(r)) : cardTHB(r) != null ? fmt(cardTHB(r)) : `${r.a.toFixed(2)} ${esc(r.cur)}`;
   // one line: date · shop · where it went · amount, then Redo (or Back for a skipped one)
   const btn = r.st === "skip" ? `<button class="cd-redo" type="button" data-cact="unskip" aria-label="Put ${esc(r.m)} back in To check">Back</button>`
     : `<button class="cd-redo" type="button" data-cact="undo" aria-label="Redo ${esc(r.m)}: take it out of Data and choose again">Redo</button>`;
   return `<li class="cd-it done${form ? " open" : ""}" data-cid="${id}"><button type="button" class="cd-open" data-cact="edit" aria-label="Edit ${esc(r.m)} ${fmtDate(r.d)}">
-    <span class="cd-d">${fmtDate(r.d).replace(/^\S+ /, "")}</span><span class="cd-mt"><b class="cd-m">${esc(r.m)}</b>${tag}</span><span class="cd-a">${amt}</span></button>${form ? "" : btn}${form}</li>`;
+    <span class="cd-d">${fmtDate(r.d).replace(/^\S+ /, "")}</span><span class="cd-mt">${rfTag}<b class="cd-m">${esc(r.m)}</b>${tag}</span><span class="cd-a${r.rf ? " rf" : ""}">${amt}</span></button>${form ? "" : btn}${form}</li>`;
 }
 function renderCard() {
   const all = cardEntries();
@@ -2170,7 +2196,8 @@ function renderCard() {
   // the big number is what you owe on the card now (not paid yet): limit − CardX's latest "credit left";
   // this month's charges (already counted as spent in Data) sit under it
   const lim = S.meta.cardLimit, hasLim = Number.isFinite(lim) && lim > 0;
-  const owed = hasLim && latest ? Math.round((lim - latest.lim) * 100) / 100 : null;
+  const owed = hasLim && latest ? cardDebt(lim) : null;
+  const backN = latest ? all.filter(([, r]) => r.rf && (r.t || 0) > latest.t).length : 0;
   const when = latest ? fmtDate(latest.d).replace(/^\S+ /, "") : "";
   const limForm = `<form class="cd-lim" id="cdLimForm"><label for="cdLim">Card limit</label>
       <input class="inp" id="cdLim" inputmode="decimal" placeholder="e.g. 35000" value="${hasLim ? lim : ""}" autocomplete="off" />
@@ -2179,7 +2206,7 @@ function renderCard() {
     <div class="cd-big"><small>Owed on card · not paid yet</small><b>${fmt(owed)}</b></div>
     <div class="cd-facts">
       <span>${monthName(m)} spend <b>${fmt(total)}</b> · ${mine.length} charge${mine.length === 1 ? "" : "s"}${noBaht ? ` · ${noBaht} in other currency` : ""}</span>
-      <span>Credit left <b>${fmt(latest.lim)}</b> of ${fmt(lim)} (${when})</span>
+      <span>Credit left <b>${fmt(latest.lim)}</b> of ${fmt(lim)} (${when})${backN ? ` · ${backN} refund${backN > 1 ? "s" : ""} since` : ""}</span>
       ${S.cdLimEdit ? "" : `<button class="cd-limbtn" type="button" data-lim="edit">Change limit</button>`}
     </div>${S.cdLimEdit ? limForm : ""}` : `
     <div class="cd-big"><small>Card spend · ${monthName(m)}</small><b>${fmt(total)}</b></div>
@@ -2216,6 +2243,20 @@ function wireCard() {
     $("#cdUrl").value = ""; $("#cdKey").value = ""; S.cardState = ""; renderCard();
   });
   $("#cdAll").addEventListener("click", cardAddAll);
+  // an email the script doesn't fetch (a refund), pasted by hand: read with the same rules, then it waits in To check
+  $("#cdPasteForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const text = $("#cdPasteText").value, note = $("#cdPasteNote");
+    const p = parseCardMail(text);
+    if (!p) { note.textContent = "Couldn't read that. Paste the whole CardX email text, with the card number, amount and date."; return; }
+    const sig = (r) => [r.m, r.a, r.cur, r.d, r.lim, r.rf].join("|");
+    if (Object.values(S.card || {}).some((r) => r.m && r.st !== "del" && sig(r) === sig(p))) { note.textContent = "That one is already here."; return; }
+    // no email time in pasted text: noon on its day, so it sorts with the charge emails of that day
+    const t = new Date(`${p.d}T12:00:00`).getTime();
+    await S.store.writeCard({ [`paste-${uid()}`]: { ...p, t, st: "new" } });
+    $("#cdPasteText").value = ""; note.textContent = ""; $("#cdPaste").open = false;
+    toast(`${p.rf ? "Refund" : "Charge"} ${fmt(p.a)} from ${cardName(p.m)}: now in To check`);
+  });
   $("#cdSum").addEventListener("click", (ev) => {
     const b = ev.target.closest("[data-lim]"); if (!b) return;
     S.cdLimEdit = b.dataset.lim === "edit"; renderCard();
@@ -2315,8 +2356,8 @@ function balDebtFromCard(onlyIfEmpty) {
   const ok = Number.isFinite(lim) && lim > 0 && last;
   $("#balFrom").hidden = !ok;
   if (!ok) return;
-  const debt = Math.round((lim - last.lim) * 100) / 100;
-  $("#balFrom").textContent = `From CardX: limit ${fmt(lim)} − credit left ${fmt(last.lim)} (${fmtDate(last.d)}) = ${fmt(debt)}`;
+  const debt = cardDebt(lim), back = Math.round((lim - last.lim - debt) * 100) / 100;
+  $("#balFrom").textContent = `From CardX: limit ${fmt(lim)} − credit left ${fmt(last.lim)} (${fmtDate(last.d)})${back ? ` − refunds since ${fmt(back)}` : ""} = ${fmt(debt)}`;
   if (!onlyIfEmpty || !$("#balDebt").value) $("#balDebt").value = debt.toFixed(2);
 }
 function balCalc() {

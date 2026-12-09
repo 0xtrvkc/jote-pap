@@ -451,6 +451,16 @@
               </form>
             </details>
 
+            <details class="cd-setup" id="cdPaste">
+              <summary>Paste a card email</summary>
+              <p>For a CardX email the script doesn't fetch, such as a refund (แจ้งการทำรายการคืนเงินสำเร็จ). In Gmail, copy the email text and paste it here.</p>
+              <form id="cdPasteForm" class="cd-setup-f">
+                <label><span>Email text</span><textarea class="inp" id="cdPasteText" rows="4" placeholder="บัตร CardX … ที่ลงท้ายด้วย 8464 มีรายการคืนเงินสำเร็จ จำนวน 524.50 บ. จาก …"></textarea></label>
+                <div class="cd-act"><button class="btn btn-add sm" type="submit">Read it</button></div>
+                <p class="cd-note" id="cdPasteNote" role="status"></p>
+              </form>
+            </details>
+
             <div id="cdTodoWrap" hidden>
               <div class="cd-h"><h3>To check <span class="cd-n" id="cdTodoN"></span></h3><button class="btn btn-ghost sm" id="cdAll" type="button">Add all</button></div>
               <p class="cd-hint">New card charges wait here. Add puts them in Data; nothing counts until you do.</p>

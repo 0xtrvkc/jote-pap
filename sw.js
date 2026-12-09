@@ -1,7 +1,7 @@
 // Keeps a copy of the app so it still opens offline.
 // Network first: a new version is used on the very next load, and the saved copy is only for offline starts.
 // Firebase (sign-in, data and its scripts) is cross-origin and never passes through here.
-const CACHE = "jotepap-v47";
+const CACHE = "jotepap-v48";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (e) => {

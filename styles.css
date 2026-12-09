@@ -741,6 +741,9 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .cd-redo:hover { background: #fff8d6; }
 .cd-redo:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
 .cd-tag.skip { color: var(--ink-3); font-style: italic; }
+.cd-tag.rf { flex: 0 0 auto; color: #1f7a3d; font-weight: 600; font-size: .72rem; margin-right: 6px; }
+.cd-a.rf { color: #1f7a3d; }
+#cdPasteText { resize: vertical; font-family: inherit; }
 .cd-act { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0 56px; }
 .cd-to { display: flex; align-items: center; gap: 8px; margin: 8px 0 0 56px; font-size: .8rem; font-weight: 700; }
 .cd-to select { flex: 1; min-width: 0; max-width: 420px; min-height: 40px; padding: 6px 10px; font-size: .85rem; }
