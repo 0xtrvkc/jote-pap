@@ -62,16 +62,37 @@ const fmtShort = (n) => {
   return "฿" + Math.round(n);
 };
 
-// "45+30" or "1,200" -> number
+// Amounts work like a spreadsheet cell: "45+30", "+20+50", "=3*45", "(120+80)/2", "1,200" -> number.
+// A small parser, never eval: numbers, + - * / (x × ÷ too) and brackets.
 function parseAmount(str) {
-  const s = String(str).replace(/[,\s฿]/g, "");
-  if (!s) return NaN;
-  if (!/^[0-9.+\-]+$/.test(s)) return NaN;
-  const parts = s.match(/[+\-]?[0-9.]+/g);
-  if (!parts || parts.join("") !== s) return NaN;
-  const v = parts.reduce((a, p) => a + parseFloat(p), 0);
-  return Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN;
+  const s = String(str).replace(/[,\s฿]/g, "").replace(/^=/, "").replace(/[x×]/gi, "*").replace(/÷/g, "/");
+  if (!s || !/^[0-9.+\-*/()]+$/.test(s)) return NaN;
+  let i = 0;
+  const num = () => { const m = /^\d*\.?\d+|^\d+\.?/.exec(s.slice(i)); if (!m) throw 0; i += m[0].length; return parseFloat(m[0]); };
+  const atom = () => {
+    if (s[i] === "+") { i++; return atom(); }
+    if (s[i] === "-") { i++; return -atom(); }
+    if (s[i] === "(") { i++; const v = sum(); if (s[i] !== ")") throw 0; i++; return v; }
+    return num();
+  };
+  const prod = () => { let v = atom(); while (s[i] === "*" || s[i] === "/") { const op = s[i++], r = atom(); v = op === "*" ? v * r : v / r; } return v; };
+  const sum = () => { let v = prod(); while (s[i] === "+" || s[i] === "-") { const op = s[i++], r = prod(); v = op === "+" ? v + r : v - r; } return v; };
+  try {
+    const v = sum();
+    if (i !== s.length) return NaN;
+    return Number.isFinite(v) ? Math.round(v * 100) / 100 : NaN;
+  } catch { return NaN; }
 }
+// Like Excel: when you leave an amount box (or press Enter), a sum turns into its result.
+function settleAmount(inp) {
+  const raw = inp.value.trim();
+  if (!/[0-9.)]\s*[+\-*/x×÷]|^\s*[=+(]/i.test(raw)) return;   // just a number: leave it as typed
+  const v = parseAmount(raw);
+  if (Number.isFinite(v)) inp.value = String(v);
+}
+const isAmountBox = (el) => el instanceof HTMLInputElement && el.inputMode === "decimal";
+document.addEventListener("focusout", (ev) => { if (isAmountBox(ev.target)) settleAmount(ev.target); }, true);
+document.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && isAmountBox(ev.target)) settleAmount(ev.target); }, true);
 
 /* =========================================================
    Stores: one small record per month, only recent months loaded
