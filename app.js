@@ -2322,7 +2322,9 @@ function wireCard() {
     if (Object.values(S.card || {}).some((r) => r.m && r.st !== "del" && sig(r) === sig(p))) { note.textContent = "That one is already here."; return; }
     // no email time in pasted text: the time you paste it. A refund shows up in CardX's "credit left" only from the
     // emails after it, and it is usually pasted soon after it arrives (its own date can be days before the email)
-    const t = Date.now();
+    // A charge email is sent minutes after the charge, so a pasted charge is timed on its own day (not later than now):
+    // timing an old charge "now" would make its stale credit left the latest one and throw off Owed on card.
+    const t = p.rf ? Date.now() : Math.min(Date.now(), new Date(`${p.d}T12:00:00`).getTime());
     await S.store.writeCard({ [`paste-${uid()}`]: { ...p, t, st: "new" } });
     $("#cdPasteText").value = ""; note.textContent = ""; $("#cdPaste").open = false;
     toast(`${p.rf ? "Refund" : "Charge"} ${fmt(p.a)} from ${cardName(p.m)}: now in To check`);
@@ -2417,7 +2419,8 @@ function renderBal() {
   $("#balBills").innerHTML = `<legend>Bills this month · untick any not paid yet</legend>${bills.map((e) => box(e, "bill")).join("")}`;
   $("#balIncome").hidden = !income.length;
   $("#balIncome").innerHTML = `<legend>Income this month · untick any not received yet</legend>${income.map((e) => box(e, "inc")).join("")}`;
-  balDebtFromCard(true);
+  // always refresh the card debt from CardX when it is known: a value left in the box from an earlier day is stale
+  balDebtFromCard(false);
   balPreview();
 }
 // card debt = limit − the latest "credit left" from CardX, when the limit is known
