@@ -791,3 +791,20 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 .ptr.go { background: var(--yellow, #ffd23f); }
 .ptr.spin svg { animation: ptr-spin .7s linear infinite; }
 @keyframes ptr-spin { to { transform: rotate(360deg); } }
+
+/* Maths keys above the phone keypad (amount boxes) */
+.calc-bar {
+  position: fixed; left: 0; right: 0; top: auto; bottom: 0; z-index: 70;
+  display: flex; gap: 6px; padding: 6px 8px;
+  background: var(--paper); border-top: var(--bw) solid var(--line);
+}
+.calc-bar[hidden] { display: none; }
+.calc-bar button {
+  flex: 1; min-height: 44px; padding: 0;
+  font-family: var(--f-head); font-weight: 600; font-size: 1.35rem; line-height: 1;
+  color: var(--ink); background: #fff;
+  border: var(--bw) solid var(--line); border-radius: var(--r-sm); box-shadow: 2px 2px 0 var(--ink);
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.calc-bar button:active { transform: translate(2px, 2px); box-shadow: none; }
+.calc-bar button.eq { background: var(--yellow); }

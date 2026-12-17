@@ -65,7 +65,7 @@ const fmtShort = (n) => {
 // Amounts work like a spreadsheet cell: "45+30", "+20+50", "=3*45", "(120+80)/2", "1,200" -> number.
 // A small parser, never eval: numbers, + - * / (x × ÷ too) and brackets.
 function parseAmount(str) {
-  const s = String(str).replace(/[,\s฿]/g, "").replace(/^=/, "").replace(/[x×]/gi, "*").replace(/÷/g, "/");
+  const s = String(str).replace(/[,\s฿]/g, "").replace(/^=/, "").replace(/[x×]/gi, "*").replace(/÷/g, "/").replace(/−/g, "-");
   if (!s || !/^[0-9.+\-*/()]+$/.test(s)) return NaN;
   let i = 0;
   const num = () => { const m = /^\d*\.?\d+|^\d+\.?/.exec(s.slice(i)); if (!m) throw 0; i += m[0].length; return parseFloat(m[0]); };
@@ -86,13 +86,54 @@ function parseAmount(str) {
 // Like Excel: when you leave an amount box (or press Enter), a sum turns into its result.
 function settleAmount(inp) {
   const raw = inp.value.trim();
-  if (!/[0-9.)]\s*[+\-*/x×÷]|^\s*[=+(]/i.test(raw)) return;   // just a number: leave it as typed
+  if (!/[0-9.)]\s*[+\-*/x×÷−]|^\s*[=+(]/i.test(raw)) return;   // just a number: leave it as typed
   const v = parseAmount(raw);
   if (Number.isFinite(v)) inp.value = String(v);
 }
 const isAmountBox = (el) => el instanceof HTMLInputElement && el.inputMode === "decimal";
 document.addEventListener("focusout", (ev) => { if (isAmountBox(ev.target)) settleAmount(ev.target); }, true);
 document.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && isAmountBox(ev.target)) settleAmount(ev.target); }, true);
+
+// Phone number pads have no + − × ÷ keys, so a small row of them sits just above the keyboard
+// while an amount box is focused. Tapping a key never takes focus away, so the keypad stays open.
+const calcBar = (() => {
+  if (!matchMedia("(pointer: coarse)").matches) return null;
+  const bar = document.createElement("div");
+  bar.className = "calc-bar"; bar.hidden = true;
+  bar.setAttribute("role", "toolbar"); bar.setAttribute("aria-label", "Maths keys");
+  const KEYS = [["+", "+", "Plus"], ["−", "-", "Minus"], ["×", "×", "Times"], ["÷", "÷", "Divide"], ["(", "(", "Open bracket"], [")", ")", "Close bracket"], ["=", "=", "Work it out"]];
+  bar.innerHTML = KEYS.map(([t, v, l]) => `<button type="button" data-k="${v}" aria-label="${l}"${v === "=" ? ' class="eq"' : ""}>${t}</button>`).join("");
+  document.body.append(bar);
+  let inp = null;
+  const place = () => {
+    const vv = window.visualViewport;
+    bar.style.top = vv ? `${vv.offsetTop + vv.height - bar.offsetHeight}px` : "";
+  };
+  bar.addEventListener("pointerdown", (ev) => ev.preventDefault());   // keep focus (and the keypad) in the box
+  bar.addEventListener("mousedown", (ev) => ev.preventDefault());
+  bar.addEventListener("click", (ev) => {
+    const k = ev.target.closest("button")?.dataset.k;
+    if (!k || !inp) return;
+    if (k === "=") settleAmount(inp);
+    else {
+      const a = inp.selectionStart ?? inp.value.length, b = inp.selectionEnd ?? a;
+      inp.setRangeText(k, a, b, "end");
+      inp.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    inp.focus();
+  });
+  document.addEventListener("focusin", (ev) => {
+    if (!isAmountBox(ev.target)) return;
+    inp = ev.target; bar.hidden = false; place();
+  });
+  document.addEventListener("focusout", (ev) => {
+    if (ev.target !== inp) return;
+    setTimeout(() => { if (!isAmountBox(document.activeElement)) { bar.hidden = true; inp = null; } }, 0);
+  });
+  window.visualViewport?.addEventListener("resize", () => !bar.hidden && place());
+  window.visualViewport?.addEventListener("scroll", () => !bar.hidden && place());
+  return bar;
+})();
 
 /* =========================================================
    Stores: one small record per month, only recent months loaded
