@@ -105,9 +105,15 @@ const calcBar = (() => {
   bar.innerHTML = KEYS.map(([t, v, l]) => `<button type="button" data-k="${v}" aria-label="${l}"${v === "=" ? ' class="eq"' : ""}>${t}</button>`).join("");
   document.body.append(bar);
   let inp = null;
+  // Pinned by its top edge only (never top and bottom together, or it stretches), just above the keyboard.
+  let raf = 0;
   const place = () => {
-    const vv = window.visualViewport;
-    bar.style.top = vv ? `${vv.offsetTop + vv.height - bar.offsetHeight}px` : "";
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const vv = window.visualViewport;
+      const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      bar.style.transform = `translateY(${Math.round(bottom - bar.offsetHeight)}px)`;
+    });
   };
   bar.addEventListener("pointerdown", (ev) => ev.preventDefault());   // keep focus (and the keypad) in the box
   bar.addEventListener("mousedown", (ev) => ev.preventDefault());
@@ -132,6 +138,7 @@ const calcBar = (() => {
   });
   window.visualViewport?.addEventListener("resize", () => !bar.hidden && place());
   window.visualViewport?.addEventListener("scroll", () => !bar.hidden && place());
+  window.addEventListener("scroll", () => !bar.hidden && place(), { passive: true });
   return bar;
 })();
 

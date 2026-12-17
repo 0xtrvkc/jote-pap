@@ -794,13 +794,14 @@ h3 { font-size: 1rem; margin: 18px 0 6px; }
 
 /* Maths keys above the phone keypad (amount boxes) */
 .calc-bar {
-  position: fixed; left: 0; right: 0; top: auto; bottom: 0; z-index: 70;
-  display: flex; gap: 6px; padding: 6px 8px;
+  position: fixed; left: 0; right: 0; top: 0; bottom: auto; z-index: 70;
+  height: 58px; display: flex; gap: 6px; padding: 6px 8px;
+  will-change: transform;
   background: var(--paper); border-top: var(--bw) solid var(--line);
 }
 .calc-bar[hidden] { display: none; }
 .calc-bar button {
-  flex: 1; min-height: 44px; padding: 0;
+  flex: 1; height: 44px; padding: 0;
   font-family: var(--f-head); font-weight: 600; font-size: 1.35rem; line-height: 1;
   color: var(--ink); background: #fff;
   border: var(--bw) solid var(--line); border-radius: var(--r-sm); box-shadow: 2px 2px 0 var(--ink);
