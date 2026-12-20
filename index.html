@@ -277,6 +277,12 @@
               </div>
             </div>
             <div class="sugg" id="sugg"></div>
+            <div class="split" id="split" hidden>
+              <div class="split-h"><b>Friends owe me</b><small id="splitHint"></small></div>
+              <div id="splitRows"></div>
+              <button type="button" class="chip split-add" id="splitAdd">+ Another friend</button>
+            </div>
+            <datalist id="friendList"></datalist>
             <div class="row row-actions">
               <input id="fDate" type="date" class="inp date" aria-label="Date" />
               <button id="btnCancelEdit" type="button" class="btn btn-ghost sm" hidden>Cancel</button>
@@ -292,6 +298,14 @@
             <span class="pane-r"><span class="sync js-sync ok" id="appSync" aria-live="polite"></span><span class="muted" id="todayCount"></span></span>
           </div>
           <ul class="list" id="listToday"></ul>
+        </section>
+
+        <section class="card pane owe" data-pane="today" id="owePane" hidden aria-labelledby="oweTitle">
+          <div class="pane-h">
+            <h2 id="oweTitle">Owed to me</h2>
+            <span class="muted" id="oweTotal"></span>
+          </div>
+          <div id="oweList"></div>
         </section>
       </div>
 
@@ -531,7 +545,7 @@
       <button class="btn btn-google sm wide" id="btnDeviceCopy" type="button">Copy them into my account</button>
     </div>
     <h3>Monthly template</h3>
-    <p class="muted small">Added automatically at the start of every month. Leave an amount empty to fill it in later (like water and electricity).</p>
+    <p class="muted small">Added automatically at the start of every month. Leave an amount empty to fill it in later (like water and electricity). Type a friend's name under a bill to split it equally with them every month.</p>
     <div id="tplRows"></div>
     <div class="row">
       <button class="btn btn-ghost sm" id="btnTplAdd" type="button">Add row</button>

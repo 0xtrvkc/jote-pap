@@ -152,10 +152,12 @@ const pack = (e) => {
   const o = { c: e.cat, n: e.name, a: e.amount ?? null, d: Number(e.date.slice(8)), t: e.ts || Date.now() };
   if (e.tplKey) o.k = e.tplKey;
   if (e.card) o.x = e.card;
+  if (e.owe?.length) o.o = e.owe;
   return o;
 };
 const unpack = (m, id, o) => ({
   id, cat: o.c, name: o.n, amount: o.a ?? null, date: `${m}-${pad(o.d)}`, ts: o.t, ...(o.k ? { tpl: true, tplKey: o.k } : {}), ...(o.x ? { card: o.x } : {}),
+  ...(o.o ? { owe: Object.values(o.o) } : {}),
 });
 const unpackMonth = (m, doc) => Object.entries(doc?.e || {}).map(([id, o]) => unpack(m, id, o));
 
@@ -582,6 +584,7 @@ async function start(store) {
   if (sure && !S.meta.template?.length) { S.meta.template = DEFAULT_TEMPLATE; await store.setMeta({ template: DEFAULT_TEMPLATE }); }
   if (sure && !S.meta.startMonth) { S.meta.startMonth = await firstMonth(store); await store.setMeta({ startMonth: S.meta.startMonth }); }
   if (sure) await ensureSeeded(monthOf(todayKey()));
+  if (S.meta.oweMonths?.length) store.watch(S.meta.oweMonths);   // older months where a friend still owes you
   render();
   pullCard();
   // entries made in "Try it now" mode on this device are not in the account: point to them once
@@ -610,7 +613,8 @@ async function ensureSeeded(m, force = false, ahead = 0) {
   if (!force && (m > addMonths(now, ahead) || m < (S.meta.startMonth || now))) return 0;
   const items = (S.meta.template || []).map((t, i) => {
     const id = `tpl-${m}-${i}-${t.name.toLowerCase().replace(/[^a-z0-9ก-๙]+/g, "")}`;
-    return [id, { id, cat: t.cat, name: t.name, amount: t.amount ?? null, date: `${m}-01`, tplKey: `${t.cat}:${t.name.toLowerCase()}`, ts: Date.now() + i }];
+    const owe = t.owe?.length && OWE_CATS.has(t.cat) ? { owe: t.owe.map((x) => ({ w: x.w, f: x.f })) } : {};
+    return [id, { id, cat: t.cat, name: t.name, amount: t.amount ?? null, date: `${m}-01`, tplKey: `${t.cat}:${t.name.toLowerCase()}`, ts: Date.now() + i, ...owe }];
   });
   return S.store.seed(m, items, force);
 }
@@ -626,7 +630,14 @@ function neededMonths() {
 /* =========================================================
    Calculations
    ========================================================= */
-const amt = (e) => (typeof e.amount === "number" ? e.amount : 0);
+// e.owe: friends who owe you part of an entry you paid, [{ w: name, a: baht } or { w, f: fraction of the amount }, p: paid back at]
+// The budget counts only your share; the friends' part is money coming back, listed in "Owed to me".
+const full = (e) => (typeof e.amount === "number" ? e.amount : 0);
+const r2 = (n) => Math.round(n * 100) / 100;
+const OWE_CATS = new Set(["food", "shopping", "other", "fixed"]);
+const oweShare = (e, x) => { const f = full(e); return f > 0 ? r2(Math.min(f, x.f != null ? f * x.f : Number(x.a) || 0)) : 0; };
+const owedOn = (e) => (e.owe?.length && OWE_CATS.has(e.cat) ? Math.min(full(e), e.owe.reduce((a, x) => a + oweShare(e, x), 0)) : 0);
+const amt = (e) => full(e) - owedOn(e);          // your share
 const inMonth = (m) => S.entries.filter((e) => e.date && monthOf(e.date) === m);
 const sumBy = (list, pred) => list.reduce((a, e) => a + (pred(e) ? amt(e) : 0), 0);
 
@@ -659,6 +670,7 @@ function render() {
   renderSummary();
   renderSuggestions();
   renderToday();
+  renderOwe();
   renderChat();
   renderInsights();
   if (S.tab === "data") renderData();
@@ -741,7 +753,8 @@ function renderSuggestions() {
   const last = (n) => S.entries.filter((e) => e.cat === "food" && e.name && e.name.trim().toLowerCase() === n.toLowerCase() && e.amount != null)
     .sort((a, b) => (b.ts || 0) - (a.ts || 0))[0]?.amount;
   $("#sugg").innerHTML = QUICK.map(([k, n]) => { const a = last(n);
-    return `<button type="button" class="chip" data-name="${n}" data-cat="food" data-amt="${a ?? ""}">${ico(k)}${n}</button>`; }).join("");
+    return `<button type="button" class="chip" data-name="${n}" data-cat="food" data-amt="${a ?? ""}">${ico(k)}${n}</button>`; }).join("")
+    + (OWE_CATS.has(S.cat) ? `<button type="button" class="chip chip-split" data-split aria-pressed="${!$("#split").hidden}">${OWE_ICO}Friend owes me</button>` : "");
 }
 
 const X_ICON = `<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>`;
@@ -749,7 +762,7 @@ function itemHTML(e, { showDate = false, fill = false } = {}) {
   const c = CAT[e.cat] || CAT.other;
   const blank = e.amount == null;
   const sign = e.cat === "income" ? "+" : "";
-  const sub = [c.label, showDate ? fmtDate(e.date) : ""].filter(Boolean).join(" · ");
+  const sub = [c.label, showDate ? fmtDate(e.date) : "", oweText(e)].filter(Boolean).join(" · ");
   const am = blank && fill
     ? `<input class="fill-inp" data-fill="${e.id}" inputmode="decimal" placeholder="fill in" aria-label="${esc(e.name)} amount" />`
     : `<span class="am ${e.cat === "income" || e.amount < 0 ? "inc" : ""}">${blank ? "—" : sign + fmt(e.amount)}</span>`;
@@ -807,7 +820,9 @@ function renderChat() {
         <span class="b-am"><span>฿</span><input class="b-amt ${e.amount == null ? "blank" : ""}" data-id="${e.id}" data-f="amount" value="${e.amount ?? ""}" placeholder="fill in" inputmode="decimal" aria-label="${esc(e.name)} amount" /></span>
         ${rowTag(`${e.id}:amount`) || rowTag(`${e.id}:name`)}
       </div>
+      ${OWE_CATS.has(e.cat) ? `<button type="button" class="b-x b-ow-btn ${e.owe?.length ? "on" : ""}" data-cowe="${e.id}" aria-label="Split ${esc(e.name)} with a friend">${OWE_ICO}</button>` : ""}
       <button type="button" class="b-x" data-cdel="${e.id}" aria-label="Remove ${esc(e.name)}">${X_ICON}</button>
+      ${e.owe?.length ? `<small class="b-ow">${esc(oweText(e))}</small>` : ""}
     </li>`;
   }).join("") : `<li class="chat-empty">Nothing yet for ${monthName(m)}. Add rent, bills or salary below.</li>`;
   if (keep) {
@@ -950,6 +965,117 @@ async function chatAdd(ev) {
   const li = $(`#chatList [data-id="${id}"]`)?.closest("li");
   li?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   li?.classList.add("new");
+}
+
+/* ---------- Friends owe me ----------
+   You pay the whole bill; a friend pays you back later. The entry keeps the whole amount (it is what left
+   your bank or card), e.owe holds each friend's part, and every total counts only your share. */
+const OWE_ICO = `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2c2.6.4 4.5 2.6 4.5 5.8"/></svg>`;
+const oweText = (e) => (e.owe || []).filter((x) => x.w).map((x) => x.p ? `${x.w} paid back`
+  : full(e) > 0 ? `${x.w} owes ${fmt(oweShare(e, x))}` : `${x.w} pays ${x.f != null ? Math.round(x.f * 100) + "%" : fmt(Number(x.a) || 0)}`).join(" · ");
+// every friend's part not paid back yet, in the months loaded (older months with one are loaded at start)
+function oweOpen() {
+  const out = [];
+  S.entries.forEach((e) => {
+    if (!OWE_CATS.has(e.cat)) return;
+    (e.owe || []).forEach((x, i) => { const a = x.p ? 0 : oweShare(e, x); if (a > 0 && x.w) out.push({ e, i, w: x.w, a }); });
+  });
+  return out;
+}
+// names typed before, newest first, for the name box suggestions
+function friendNames() {
+  const seen = new Map();
+  [...S.entries].sort(byNewest).forEach((e) => (e.owe || []).forEach((x) => { const k = String(x.w || "").trim(); if (k && !seen.has(k.toLowerCase())) seen.set(k.toLowerCase(), k); }));
+  (S.meta.template || []).forEach((t) => (t.owe || []).forEach((x) => { if (x.w && !seen.has(x.w.toLowerCase())) seen.set(x.w.toLowerCase(), x.w); }));
+  return [...seen.values()];
+}
+function renderOwe() {
+  const open = oweOpen();
+  $("#friendList").innerHTML = friendNames().map((n) => `<option value="${esc(n)}"></option>`).join("");
+  $("#owePane").hidden = !open.length;
+  if (!open.length) return;
+  const by = new Map();
+  open.forEach((o) => { const k = o.w.trim().toLowerCase(); const g = by.get(k) || { k, w: o.w.trim(), a: 0, list: [] }; g.a += o.a; g.list.push(o); by.set(k, g); });
+  $("#oweTotal").textContent = `${fmt(open.reduce((a, o) => a + o.a, 0))} to come back`;
+  $("#oweList").innerHTML = [...by.values()].sort((a, b) => b.a - a.a).map((g) => `
+    <div class="owe-g">
+      <div class="owe-gh"><span class="owe-av" aria-hidden="true">${esc(g.w.slice(0, 1).toUpperCase())}</span><span class="owe-who"><b>${esc(g.w)}</b> owes you</span><b class="owe-sum">${fmt(g.a)}</b>
+        ${g.list.length > 1 ? `<button type="button" class="owe-btn" data-opaid-all="${esc(g.k)}">All paid</button>` : ""}</div>
+      <ul class="owe-l">${g.list.sort((a, b) => byNewest(a.e, b.e)).map((o) => `
+        <li><span class="owe-nm"><span>${esc(o.e.name)}</span><small>${fmtDate(o.e.date)} · you paid ${fmt(full(o.e))}${o.e.card ? " by card" : ""}</small></span>
+          <b>${fmt(o.a)}</b><button type="button" class="owe-btn" data-opaid="${o.e.id}:${o.i}" aria-label="${esc(g.w)} paid back ${esc(o.e.name)}">Paid</button></li>`).join("")}</ul>
+    </div>`).join("");
+}
+// mark parts as paid back; the budget does not move (it only ever counted your share)
+async function owePaid(list) {
+  if (!list.length) return;
+  const byE = new Map();
+  list.forEach((o) => byE.set(o.e.id, [...(byE.get(o.e.id) || []), o.i]));
+  const before = [], at = Date.now();
+  for (const [id, idx] of byE) {
+    const e = S.store.get(id); if (!e?.owe) continue;
+    before.push([id, e.owe]);
+    await S.store.update(id, { owe: e.owe.map((x, i) => (idx.includes(i) ? { ...x, p: at } : { ...x })) });
+  }
+  const total = list.reduce((a, o) => a + o.a, 0), who = [...new Set(list.map((o) => o.w.trim()))].join(", ");
+  toast(`${who} paid back ${fmt(total)}`, "Undo", async () => { for (const [id, owe] of before) await S.store.update(id, { owe }); syncOweMonths(); });
+  syncOweMonths();
+}
+// remember which months still hold an unpaid part, so they load at start even when they are old
+async function syncOweMonths() {
+  if (!S.store) return;
+  const loaded = new Set(S.store.months.keys());
+  let had = S.meta.oweMonths || [];
+  try { const m = await S.store.loadMeta(); if (m && !m._cached) had = m.oweMonths || []; } catch {}
+  const next = [...new Set([...had.filter((m) => !loaded.has(m)), ...oweOpen().map((o) => monthOf(o.e.date))])].sort();
+  S.meta.oweMonths = next;
+  if (next.join() !== had.join()) S.store.setMeta({ oweMonths: next.length ? next : null }).catch(() => {});
+}
+// the template's split goes on bills already made for this month and later ones, if they have none yet
+async function applyTplOwe() {
+  const now = monthOf(todayKey());
+  let n = 0;
+  for (const t of S.meta.template || []) {
+    if (!t.owe?.length || !OWE_CATS.has(t.cat)) continue;
+    const key = `${t.cat}:${t.name.toLowerCase()}`;
+    for (const e of S.entries.filter((x) => x.tplKey === key && monthOf(x.date) >= now && !x.owe?.length)) {
+      await S.store.update(e.id, { owe: t.owe.map((x) => ({ w: x.w, f: x.f })) }); n++;
+    }
+  }
+  if (n) syncOweMonths();
+  return n;
+}
+
+// the "Friends owe me" box in the add form: one row per friend, a blank amount means an equal share
+function splitRow(x = {}) {
+  return `<div class="split-row" data-p="${x.p || ""}">
+    <input class="inp sp-w" list="friendList" placeholder="Friend's name" maxlength="30" value="${esc(x.w || "")}" aria-label="Friend's name" />
+    <div class="amt-wrap"><span class="cur">฿</span><input class="inp amt sp-a" inputmode="decimal" placeholder="equal" value="${x.f == null && x.a != null ? x.a : ""}" aria-label="What they owe you" /></div>
+    <button type="button" class="x sp-x" aria-label="Remove this friend">${X_ICON}</button>
+    ${x.p ? `<span class="sp-paid">paid back</span>` : ""}
+  </div>`;
+}
+function openSplit(list) {
+  $("#split").hidden = false;
+  $("#splitRows").innerHTML = (list?.length ? list : [{}]).map(splitRow).join("");
+  splitHint(); renderSuggestions();
+}
+function closeSplit() { $("#split").hidden = true; $("#splitRows").innerHTML = ""; renderSuggestions(); }
+function readSplit() {
+  if ($("#split").hidden) return [];
+  const rows = [...document.querySelectorAll("#splitRows .split-row")]
+    .map((r) => ({ w: r.querySelector(".sp-w").value.trim(), raw: r.querySelector(".sp-a").value.trim(), p: Number(r.dataset.p) || null }))
+    .filter((x) => x.w);
+  return rows.map(({ w, raw, p }) => {
+    const v = raw ? parseAmount(raw) : NaN;
+    return clean({ w, ...(Number.isFinite(v) && v !== 0 ? { a: Math.abs(v) } : { f: Math.round(1e6 / (rows.length + 1)) / 1e6 }), p });
+  });
+}
+function splitHint() {
+  if ($("#split").hidden) return;
+  const a = parseAmount($("#fAmt").value), owe = readSplit();
+  const e = { cat: S.cat, amount: Number.isFinite(a) ? Math.abs(a) : null, owe };
+  $("#splitHint").textContent = e.amount && owe.length ? `You pay ${fmt(amt(e))} · friends ${fmt(owedOn(e))}` : "Blank = equal share";
 }
 
 // Insights: what was spent on one day. Follows today unless a day is tapped in the chart.
@@ -1550,6 +1676,7 @@ function drawReadout(m, { pool, spend, dim, elapsed, isCur }, H, { mu, sd, n, ex
 function selectCat(id) {
   S.cat = id;
   $("#fAmt").placeholder = SIGNED.has(id) ? "0 or -50" : "0";
+  if (!OWE_CATS.has(id)) $("#split").hidden = true;
   renderCats();
   renderSuggestions();
 }
@@ -1561,20 +1688,25 @@ async function submitForm(ev) {
   const date = $("#fDate").value || todayKey();
   if (!Number.isFinite(amount) || amount === 0) { $("#fAmt").focus(); shake($("#fAmt")); return; }
   const entry = { cat: S.cat, name: name || CAT[S.cat].label, amount: SIGNED.has(S.cat) ? amount : Math.abs(amount), date };
+  entry.owe = OWE_CATS.has(S.cat) ? readSplit() : [];
+  const oweMsg = entry.owe.length ? ` · ${oweText(entry)}` : "";
 
   if (S.editing) {
-    const eid = S.editing;
+    const eid = S.editing, had = S.store.get(eid)?.owe?.length;
     setEnt(eid, "saving");
     const r = await S.store.update(eid, entry);
     cancelEdit();
     showSaved(eid, r, setEnt);
+    if (had || entry.owe.length) { syncOweMonths(); if (oweMsg) toast(`Saved${oweMsg}`); }
   } else {
     const id = uid();
     entSt.set(id, "saving");
     const r = await S.store.put(id, { ...entry, ts: Date.now() });
     showSaved(id, r, setEnt);
     if (monthOf(date) !== S.view) await ensureSeeded(monthOf(date));
-    toast(`${CAT[S.cat].label} ${fmt(entry.amount)} added${navigator.onLine ? "" : " · on phone, will sync"}`, "Undo", () => S.store.remove(id));
+    toast(`${CAT[S.cat].label} ${fmt(entry.amount)} added${oweMsg}${navigator.onLine ? "" : " · on phone, will sync"}`, "Undo", () => S.store.remove(id));
+    if (entry.owe.length) syncOweMonths();
+    closeSplit();
     $("#fName").value = ""; $("#fAmt").value = "";
     localStorage.removeItem("jp:draft");
     $("#fDate").value = todayKey();
@@ -1608,6 +1740,7 @@ function startEdit(id) {
   $("#fName").value = e.name || "";
   $("#fAmt").value = e.amount ?? "";
   $("#fDate").value = e.date;
+  if (e.owe?.length && OWE_CATS.has(e.cat)) openSplit(e.owe); else closeSplit();
   $("#btnAdd").textContent = "Save";
   $("#btnCancelEdit").hidden = false;
   $("#btnDelEdit").hidden = false;
@@ -1618,6 +1751,7 @@ function startEdit(id) {
 function cancelEdit() {
   S.editing = null;
   $("#fName").value = ""; $("#fAmt").value = ""; $("#fDate").value = todayKey();
+  closeSplit();
   $("#btnAdd").textContent = "Add";
   $("#btnCancelEdit").hidden = true;
   $("#btnDelEdit").hidden = true;
@@ -1630,7 +1764,8 @@ async function del(id) {
   if (!e) return;
   await S.store.remove(id);
   if (S.editing === id) cancelEdit();
-  toast(`Deleted ${e.name}`, "Undo", () => S.store.put(id, e));
+  toast(`Deleted ${e.name}`, "Undo", async () => { await S.store.put(id, e); if (e.owe?.length) syncOweMonths(); });
+  if (e.owe?.length) syncOweMonths();
 }
 
 async function fill(id, val) {
@@ -1738,13 +1873,16 @@ function renderTpl(rows) {
       <input value="${esc(r.name)}" placeholder="name" aria-label="Name" />
       <input class="n" value="${r.amount ?? ""}" placeholder="blank" inputmode="decimal" aria-label="Amount" />
       <button class="x" type="button" aria-label="Remove row">${X_ICON.replace("<svg", '<svg width="12" height="12" stroke="#15172e" stroke-width="3" fill="none"')}</button>
+      <input class="w" value="${esc((r.owe || []).map((x) => x.w).join(", "))}" placeholder="split equally with… (friend's name)" list="friendList" aria-label="Split ${esc(r.name)} with" />
     </div>`).join("");
 }
 function readTpl() {
   return [...document.querySelectorAll(".tpl-row")].map((row) => {
-    const [sel, name, n] = row.querySelectorAll("select,input");
+    const [sel, name, n, w] = row.querySelectorAll("select,input");
     const v = parseAmount(n.value);
-    return { cat: sel.value, name: name.value.trim(), amount: Number.isFinite(v) ? v : null };
+    const who = (w?.value || "").split(",").map((x) => x.trim()).filter(Boolean);
+    const owe = OWE_CATS.has(sel.value) && who.length ? { owe: who.map((x) => ({ w: x, f: Math.round(1e6 / (who.length + 1)) / 1e6 })) } : {};
+    return { cat: sel.value, name: name.value.trim(), amount: Number.isFinite(v) ? v : null, ...owe };
   }).filter((r) => r.name);
 }
 
@@ -1752,7 +1890,8 @@ async function exportCSV() {
   downloadCSV((await S.store.all()).sort((a, b) => (a.date || "").localeCompare(b.date || "")), `jote-pap-${todayKey()}`);
 }
 function downloadCSV(list, name) {
-  const rows = [["date", "category", "name", "amount"], ...list.map((e) => [e.date, CAT[e.cat]?.label || e.cat, e.name, e.amount ?? ""])];
+  const rows = [["date", "category", "name", "amount", "my share", "friends owe"],
+    ...list.map((e) => [e.date, CAT[e.cat]?.label || e.cat, e.name, e.amount ?? "", e.amount == null ? "" : r2(amt(e)), oweText(e)])];
   const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob(["\ufeff" + csv], { type: "text/csv" }));
@@ -1834,7 +1973,8 @@ async function renderData() {
     + (active ? `<button type="button" class="fchip clear" data-fclear>Clear filters</button>` : "");
 
   const rows = dataSort(dataRows());
-  const sum = (f) => rows.filter(f).reduce((a, e) => a + (e.amount || 0), 0);
+  const sum = (f) => rows.filter(f).reduce((a, e) => a + amt(e), 0);
+  const owedRows = rows.reduce((a, e) => a + (e.owe || []).reduce((b, x) => b + (x.p ? 0 : oweShare(e, x)), 0), 0);
   const spent = sum((e) => SPEND.has(e.cat)), inc = sum((e) => e.cat === "income"), fx = sum((e) => e.cat === "fixed"), sv = sum((e) => e.cat === "saving");
   const blanks = rows.filter((e) => e.amount == null).length;
   $("#dtSum").innerHTML = [
@@ -1843,6 +1983,7 @@ async function renderData() {
     inc ? `<span>Income <b class="inc">${fmt(inc)}</b></span>` : "",
     fx ? `<span>Fixed <b>${fmt(fx)}</b></span>` : "",
     sv ? `<span>Saving <b>${fmt(sv)}</b></span>` : "",
+    owedRows ? `<span>Friends owe <b>${fmt(owedRows)}</b></span>` : "",
     blanks ? `<span><b>${blanks}</b> blank</span>` : "",
   ].join("");
 
@@ -1864,7 +2005,7 @@ async function renderData() {
     const blank = e.amount == null, inc = e.cat === "income" || e.amount < 0;
     return `<tr data-edit="${e.id}" tabindex="0" class="bd${band}${rep ? " rep" : ""}${S.editing === e.id ? " editing" : ""}" aria-label="Edit ${esc(e.name || c.label)}">
       <td class="td-d">${rep ? `<span class="sr-only">${date}</span>` : date}</td>
-      <td class="td-n" title="${esc(e.name)}">${esc(e.name || "—")}${e.card ? `<span class="cardmark">card</span>` : ""}</td>
+      <td class="td-n" title="${esc(e.name)}">${esc(e.name || "—")}${e.card ? `<span class="cardmark">card</span>` : ""}${e.owe?.length ? `<span class="cardmark owemark">${esc(oweText(e))}</span>` : ""}</td>
       <td class="td-c"><i style="background:${c.chip}" aria-hidden="true"></i><span>${c.label}</span></td>
       <td class="td-a r ${blank ? "blank" : inc ? "inc" : ""}">${blank ? "fill in" : (e.cat === "income" ? "+" : "") + fmt(e.amount)}</td>
     </tr>`;
@@ -2396,7 +2537,7 @@ const balEntry = () => { const id = S.meta.balFix?.[balMonth()]; return id ? S.s
 const cardLatest = () => cardEntries().filter(([, r]) => r.lim != null).sort((a, b) => b[1].t - a[1].t)[0]?.[1];
 function balParts() {
   const m = balMonth(), list = inMonth(m);
-  const bills = list.filter((e) => (e.cat === "fixed" || e.cat === "saving") && amt(e) > 0 && !e.card).sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name));
+  const bills = list.filter((e) => (e.cat === "fixed" || e.cat === "saving") && full(e) > 0 && !e.card).sort((a, b) => a.cat.localeCompare(b.cat) || a.name.localeCompare(b.name));
   const income = list.filter((e) => e.cat === "income" && amt(e) > 0);
   // charges already in the card debt that will be added to this month later: not taken off twice
   // (only what pressing its button would add: a link adds nothing, filling a bill adds the difference)
@@ -2405,16 +2546,18 @@ function balParts() {
     const sg = cardSuggest(id, r);
     if (sg.kind === "link") return 0;
     const fe = sg.kind === "fixed" ? fixedEntry(m, sg.name) : null;
-    return fe && !fe.card ? a - amt(fe) : a;
+    return fe && !fe.card ? a - full(fe) : a;
   };
   const waiting = cardEntries().filter(([, r]) => r.st === "new" && r.d && monthOf(r.d) === m).reduce((a, [id, r]) => a + adds(id, r), 0);
-  return { bills, income, waiting };
+  // friends' shares not paid back yet: money still coming to you (the bank paid the whole bill)
+  const owedIn = oweOpen().reduce((a, o) => a + o.a, 0);
+  return { bills, income, waiting, owedIn };
 }
 function renderBal() {
   const { bills, income } = balParts();
   const lim = S.meta.cardLimit;
   $("#balLimit").value = lim ?? "";
-  const box = (e, kind) => `<label class="bal-chk"><input type="checkbox" data-bal="${kind}" data-id="${e.id}" checked /><span>${esc(e.name)}</span><b>${fmt(amt(e))}</b></label>`;
+  const box = (e, kind) => `<label class="bal-chk"><input type="checkbox" data-bal="${kind}" data-id="${e.id}" checked /><span>${esc(e.name)}</span><b>${fmt(full(e))}</b></label>`;
   $("#balBills").hidden = !bills.length;
   $("#balBills").innerHTML = `<legend>Bills this month · untick any not paid yet</legend>${bills.map((e) => box(e, "bill")).join("")}`;
   $("#balIncome").hidden = !income.length;
@@ -2436,16 +2579,16 @@ function balDebtFromCard(onlyIfEmpty) {
 function balCalc() {
   const bank = parseAmount($("#balBank").value), debt = parseAmount($("#balDebt").value || "0");
   if (!Number.isFinite(bank) || !Number.isFinite(debt)) return null;
-  const { bills, income, waiting } = balParts();
+  const { bills, income, waiting, owedIn } = balParts();
   const off = (kind) => new Set([...document.querySelectorAll(`[data-bal="${kind}"]:not(:checked)`)].map((x) => x.dataset.id));
   const ub = off("bill"), ui = off("inc");
-  const unpaid = bills.filter((e) => ub.has(e.id)).reduce((a, e) => a + amt(e), 0);
+  const unpaid = bills.filter((e) => ub.has(e.id)).reduce((a, e) => a + full(e), 0);
   const toCome = income.filter((e) => ui.has(e.id)).reduce((a, e) => a + amt(e), 0);
-  const real = bank - debt - unpaid + toCome + waiting;
+  const real = bank - debt - unpaid + toCome + waiting + owedIn;
   const left = todayStats().monthLeft;
   const a0 = amt(balEntry() || {});
   const a1 = Math.round((a0 + left - real) * 100) / 100;
-  return { bank, debt, unpaid, toCome, waiting, real, left, a0, a1 };
+  return { bank, debt, unpaid, toCome, waiting, owedIn, real, left, a0, a1 };
 }
 function balPreview() {
   const c = balCalc(), out = $("#balOut");
@@ -2458,6 +2601,7 @@ function balPreview() {
     ${c.unpaid ? line("Bills not paid yet", c.unpaid, "− ") : ""}
     ${c.toCome ? line("Income still to come", c.toCome, "+ ") : ""}
     ${c.waiting ? line("Card charges waiting in To check", c.waiting, "+ ") : ""}
+    ${c.owedIn ? line("Friends still owe you", c.owedIn, "+ ") : ""}
     <div class="bal-tot"><span>You really have</span><b>${fmt(c.real)}</b></div>
     <p class="muted small">Month left now ${fmt(c.left)} → ${fmt(c.real)}. Balance fix ${fmt(c.a0)} → ${fmt(c.a1)}${c.a1 < 0 ? " (money back)" : ""}.</p>`;
 }
@@ -2491,6 +2635,7 @@ function wireUI() {
   $("#addForm").addEventListener("submit", submitForm);
   $("#fName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#fAmt").focus(); } });
   $("#sugg").addEventListener("click", (e) => {
+    if (e.target.closest("[data-split]")) { if ($("#split").hidden) { openSplit([]); $("#splitRows .sp-w").focus(); } else closeSplit(); return; }
     const b = e.target.closest("[data-name]"); if (!b) return;
     if (b.dataset.cat && b.dataset.cat !== S.cat) selectCat(b.dataset.cat);
     $("#fName").value = b.dataset.name;
@@ -2498,6 +2643,20 @@ function wireUI() {
     $("#fAmt").focus(); $("#fAmt").select();
   });
   $("#btnCancelEdit").addEventListener("click", cancelEdit);
+  $("#splitAdd").addEventListener("click", () => { $("#splitRows").insertAdjacentHTML("beforeend", splitRow()); $("#splitRows .split-row:last-child .sp-w").focus(); splitHint(); });
+  $("#splitRows").addEventListener("click", (e) => {
+    const x = e.target.closest(".sp-x"); if (!x) return;
+    x.closest(".split-row").remove();
+    if (!$("#splitRows .split-row")) closeSplit(); else splitHint();
+  });
+  $("#split").addEventListener("input", splitHint);
+  $("#split").addEventListener("focusout", () => setTimeout(splitHint));   // after a sum like 1200/2 turns into its result
+  $("#fAmt").addEventListener("input", () => { if (!$("#split").hidden) splitHint(); });
+  $("#oweList").addEventListener("click", (e) => {
+    const one = e.target.closest("[data-opaid]"), all = e.target.closest("[data-opaid-all]");
+    if (one) { const [id, i] = one.dataset.opaid.split(":"); owePaid(oweOpen().filter((o) => o.e.id === id && o.i === Number(i))); }
+    else if (all) owePaid(oweOpen().filter((o) => o.w.trim().toLowerCase() === all.dataset.opaidAll));
+  });
   $("#btnDelEdit").addEventListener("click", () => S.editing && del(S.editing));
 
   document.addEventListener("click", (e) => {
@@ -2529,9 +2688,14 @@ function wireUI() {
   $("#sheetBg").addEventListener("click", closeSheet);
   $("#tplRows").addEventListener("click", (e) => { const x = e.target.closest(".x"); if (x) x.closest(".tpl-row").remove(); });
   $("#btnTplAdd").addEventListener("click", () => renderTpl([...readTpl(), { cat: "fixed", name: "", amount: null }]));
-  $("#btnTplSave").addEventListener("click", async () => { S.meta.template = readTpl(); await S.store.setMeta({ template: S.meta.template }); toast("Template saved"); });
+  $("#btnTplSave").addEventListener("click", async () => {
+    S.meta.template = readTpl(); await S.store.setMeta({ template: S.meta.template });
+    const n = await applyTplOwe();
+    toast(`Template saved${n ? ` · split added to ${n} bill${n > 1 ? "s" : ""} from this month on` : ""}`);
+  });
   $("#btnTplApply").addEventListener("click", async () => {
     S.meta.template = readTpl(); await S.store.setMeta({ template: S.meta.template });
+    await applyTplOwe();
     const n = await ensureSeeded(S.view, true);
     toast(n ? `Added ${n} item${n > 1 ? "s" : ""} to ${monthName(S.view)}` : "Nothing missing");
   });
@@ -2576,6 +2740,13 @@ function wireUI() {
   document.addEventListener("visibilitychange", () => { if (document.hidden) chatFlush(); });
   $("#chatList").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.f) { e.preventDefault(); e.target.blur(); } });
   $("#chatList").addEventListener("click", async (e) => {
+    const o = e.target.closest("[data-cowe]");
+    if (o) {
+      openChat(false); startEdit(o.dataset.cowe);
+      if ($("#split").hidden) openSplit([]);
+      $("#splitRows .sp-w")?.focus();
+      return;
+    }
     const b = e.target.closest("[data-cdel]"); if (!b) return;
     const it = S.entries.find((x) => x.id === b.dataset.cdel); if (!it) return;
     await S.store.remove(it.id);
