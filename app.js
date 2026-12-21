@@ -662,6 +662,10 @@ const OWE_CATS = new Set(["food", "shopping", "other", "fixed"]);
 const oweShare = (e, x) => { const f = full(e); return f > 0 ? r2(Math.min(f, x.f != null ? f * x.f : Number(x.a) || 0)) : 0; };
 const owedOn = (e) => (e.owe?.length && OWE_CATS.has(e.cat) ? Math.min(full(e), e.owe.reduce((a, x) => a + oweShare(e, x), 0)) : 0);
 const amt = (e) => full(e) - owedOn(e);          // your share
+// Money basis (Today, Month left, Set my balance): a friend's part is money that left your bank or card and is not
+// back yet, so it counts as gone until they pay. Paying back adds a "Paid back" income entry on that day (x.pb).
+// Parts marked paid before that existed (x.p without x.pb) count as already back, as they did then.
+const lentOn = (e) => (e.owe?.length && OWE_CATS.has(e.cat) ? Math.max(0, owedOn(e) - e.owe.reduce((a, x) => a + (x.p && !x.pb ? oweShare(e, x) : 0), 0)) : 0);
 const inMonth = (m) => S.entries.filter((e) => e.date && monthOf(e.date) === m);
 const sumBy = (list, pred) => list.reduce((a, e) => a + (pred(e) ? amt(e) : 0), 0);
 // the "Balance fix" entry of Set my balance: it moves Month left but is not a day's spending
@@ -674,7 +678,8 @@ function monthStats(m) {
   const saving = sumBy(list, (e) => e.cat === "saving");
   const spend = sumBy(list, (e) => SPEND.has(e.cat));
   const pool = income - fixed - saving;           // money available for daily spending
-  return { list, income, fixed, saving, spend, pool, left: pool - spend, dim: daysIn(m) };
+  const lent = list.reduce((a, e) => a + lentOn(e), 0);   // friends' parts you paid, not back yet
+  return { list, income, fixed, saving, spend, lent, pool, left: pool - spend - lent, dim: daysIn(m) };
 }
 
 function todayStats() {
@@ -685,8 +690,8 @@ function todayStats() {
   // the Balance fix counts as before today whatever its date, so it never shows up as spent today
   const before = sumBy(st.list, (e) => SPEND.has(e.cat) && (e.date < t || isFix(e)));
   const spentToday = sumBy(st.list, (e) => SPEND.has(e.cat) && e.date === t && !isFix(e));
-  const budget = (st.pool - before) / daysLeft;    // what today was allowed at the start of the day
-  return { ...st, daysLeft, spentToday, budget, leftToday: budget - spentToday, monthLeft: st.pool - before - spentToday };
+  const budget = (st.pool - st.lent - before) / daysLeft;    // what today was allowed at the start of the day
+  return { ...st, daysLeft, spentToday, budget, leftToday: budget - spentToday, monthLeft: st.pool - st.lent - before - spentToday };
 }
 
 /* =========================================================
@@ -1099,19 +1104,32 @@ function renderOwe() {
           <b>${fmt(o.a)}</b><button type="button" class="owe-btn" data-opaid="${o.e.id}:${o.i}" aria-label="${esc(g.w)} paid back ${esc(o.e.name)}">Paid</button></li>`).join("")}</ul>
     </div>`).join("");
 }
-// mark parts as paid back; the budget does not move (it only ever counted your share)
+// mark parts as paid back: the money is back in your bank today, so one "Paid back · name" income entry per friend
+// goes on today and Month left goes up by it (until now their part counted as money gone)
 async function owePaid(list) {
   if (!list.length) return;
+  const t = todayKey(), at = Date.now(), before = [], added = [];
+  const byW = new Map();
+  list.forEach((o) => { const k = o.w.trim().toLowerCase(); byW.set(k, [...(byW.get(k) || []), o]); });
+  const pbOf = new Map();
+  for (const [, os] of byW) {
+    const id = uid(), a = r2(os.reduce((p, o) => p + o.a, 0));
+    await S.store.put(id, { cat: "income", name: `Paid back · ${os[0].w.trim()}`, amount: a, date: t, ts: at });
+    added.push(id); os.forEach((o) => pbOf.set(`${o.e.id}:${o.i}`, id));
+  }
   const byE = new Map();
   list.forEach((o) => byE.set(o.e.id, [...(byE.get(o.e.id) || []), o.i]));
-  const before = [], at = Date.now();
   for (const [id, idx] of byE) {
     const e = S.store.get(id); if (!e?.owe) continue;
     before.push([id, e.owe]);
-    await S.store.update(id, { owe: e.owe.map((x, i) => (idx.includes(i) ? { ...x, p: at } : { ...x })) });
+    await S.store.update(id, { owe: e.owe.map((x, i) => (idx.includes(i) ? { ...x, p: at, pb: pbOf.get(`${id}:${i}`) } : { ...x })) });
   }
   const total = list.reduce((a, o) => a + o.a, 0), who = [...new Set(list.map((o) => o.w.trim()))].join(", ");
-  toast(`${who} paid back ${fmt(total)}`, "Undo", async () => { for (const [id, owe] of before) await S.store.update(id, { owe }); syncOweMonths(); });
+  toast(`${who} paid back ${fmt(total)} · Month left +${fmt(total)}`, "Undo", async () => {
+    for (const [id, owe] of before) await S.store.update(id, { owe });
+    for (const id of added) await S.store.remove(id);
+    syncOweMonths();
+  });
   syncOweMonths();
 }
 // remember which months still hold an unpaid part, so they load at start even when they are old
@@ -1242,7 +1260,8 @@ function monthSeries(m) {
 function renderInsights() {
   const m = S.view;
   const { st, dim, daily, elapsed, isCur } = monthSeries(m);
-  const { pool, spend, income, fixed, saving } = st;
+  const { spend, income, fixed, saving } = st;
+  const pool = st.pool - st.lent;                          // spendable, less friends' parts you paid that aren't back yet
   const plan = pool > 0 ? pool / dim : 0;
   // the Balance fix is a one-off correction, not spending: it is left out of the daily rate and added once
   const fixAmt = sumBy(st.list, (e) => SPEND.has(e.cat) && isFix(e));
@@ -2699,10 +2718,10 @@ function wireCard() {
 
 /* =========================================================
    Set my balance
-   money you really have  F = bank − card owed − bills not paid yet + income not received yet + what friends still owe you
+   money you really have  F = bank − card owed − bills not paid yet + income not received yet
    new Balance fix        A' = A + (Month left − (F + W))   W = card charges still in To check (already in the card owed)
    so Month left after the card bill becomes F (and F + W until those charges are added),
-   and the main Month left (before the card bill) becomes F + card owed = bank − unpaid bills + income to come + friends.
+   and the main Month left (before the card bill) becomes F + card owed = bank − unpaid bills + income to come.
    The card owed typed here becomes the app's card owed, so the two numbers can never disagree.
    ========================================================= */
 const balMonth = () => monthOf(todayKey());
@@ -2722,9 +2741,7 @@ function balParts() {
     return fe && !fe.card ? a - full(fe) : a;
   };
   const waiting = cardEntries().filter(([, r]) => r.st === "new" && r.d && monthOf(r.d) === m).reduce((a, [id, r]) => a + adds(id, r), 0);
-  // friends' shares not paid back yet: money still coming to you (the bank paid the whole bill)
-  const owedIn = oweOpen().reduce((a, o) => a + o.a, 0);
-  return { bills, income, waiting, owedIn };
+  return { bills, income, waiting };
 }
 function renderBal() {
   const { bills, income } = balParts();
@@ -2764,7 +2781,7 @@ function balDebtNote() {
 function balCalc() {
   const bank = parseAmount($("#balBank").value), debt = parseAmount($("#balDebt").value || "0");
   if (!Number.isFinite(bank) || !Number.isFinite(debt)) return null;
-  const { bills, income, waiting, owedIn } = balParts();
+  const { bills, income, waiting } = balParts();
   const off = (kind) => new Set([...document.querySelectorAll(`[data-bal="${kind}"]:not(:checked)`)].map((x) => x.dataset.id));
   const ub = off("bill"), ui = off("inc");
   const unpaid = bills.filter((e) => ub.has(e.id)).reduce((a, e) => a + full(e), 0);
@@ -2772,12 +2789,13 @@ function balCalc() {
   // charges in To check are part of the card owed: they count only while there is a card owed
   // (Today takes them off the same way, so adding them later changes nothing)
   const wait = debt > 0 ? waiting : 0;
-  const real = r2(bank - debt - unpaid + toCome + owedIn);       // after the card bill
+  // money friends still owe you is not counted: it isn't in your bank yet (Month left goes up when you press Paid)
+  const real = r2(bank - debt - unpaid + toCome);                // after the card bill
   const main = r2(real + debt);                                   // the big Month left, before the card bill
   const left = todayStats().monthLeft;
   const a0 = amt(balEntry() || {});
   const a1 = r2(a0 + left - (real + wait));
-  return { bank, debt, unpaid, toCome, wait, owedIn, real, main, left, a0, a1 };
+  return { bank, debt, unpaid, toCome, wait, real, main, left, a0, a1 };
 }
 function balPreview() {
   const c = balCalc(), out = $("#balOut");
@@ -2788,7 +2806,6 @@ function balPreview() {
     ${line("Bank", c.bank, "")}
     ${c.unpaid ? line("Bills not paid yet", c.unpaid, "− ") : ""}
     ${c.toCome ? line("Income still to come", c.toCome, "+ ") : ""}
-    ${c.owedIn ? line("Friends still owe you", c.owedIn, "+ ") : ""}
     <div class="bal-tot"><span>Month left</span><b>${fmt(c.main)}</b></div>
     ${line("Card owed", c.debt, "− ")}
     <div class="bal-tot"><span>After card bill (what you really have)</span><b>${fmt(c.real)}</b></div>

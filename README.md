@@ -40,13 +40,13 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
   - Categories against last month, a weekday profile, 6-month history and top items.
   - A deep dive: chance of finishing the month above zero, expected month-end balance with a 90% range, mean and standard deviation per day, a histogram, outlier days, a 60-day band and a 6-month calendar heatmap.
   - A readout at the very end: the same numbers written out as plain sentences, covering position, the daily pace needed to finish at zero, the 30-day trend, the last 7 days, weekends, whether heavy days come in runs, big purchases and which category drives the swings. Each note has its test statistic underneath and says "noise" when the effect is weaker than 2 standard errors.
-- **Friends owe me.** When you pay for a friend and they pay you back later, press **Friend owes me** under the amount, type their name and what they owe (leave it blank for an equal share; add more friends for a group dinner). The entry keeps the whole amount, but every total, Today's budget and Month left count only your share. It works on any entry: food, bills, and card charges (tap the charge in Data to edit it).
+- **Friends owe me.** When you pay for a friend and they pay you back later, press **Friend owes me** under the amount, type their name and what they owe (leave it blank for an equal share; add more friends for a group dinner). The entry keeps the whole amount. Insights and the Data totals count only your share, but Today and Month left count the money as gone until the friend pays you back, because it isn't in your bank. Press **Paid** in "Owed to me" when they pay: a "Paid back · name" income entry goes on that day and Month left goes up by it. It works on any entry: food, bills, and card charges (tap the charge in Data to edit it).
   - In Fixed & income, the people button next to a bill opens it with the split box.
   - To split a bill every month, type the friend's name under it in the monthly template (for example electricity → Ploy). Each month's bill then shows "Ploy owes ฿600" as soon as you fill in the amount. Saving the template also adds the split to this month's bill.
   - **Owed to me** under Today lists what each friend still owes. Press **Paid** (or **All paid**) when they pay you back. Your budget doesn't move, because it never counted their share.
   - Data shows the friend's part next to the name, and its line of totals adds "Friends owe". CSV exports have "my share" and "friends owe" columns.
 - **Set my balance** (Settings, or **press and hold Month left**). Type your bank balance; the Card debt box is filled in with the app's Owed on card (change it if it's wrong, and that becomes the Owed on card everywhere). Untick any bill not paid yet or income not received yet. The preview shows both numbers before you save:
-  - **Month left** = bank − unpaid bills + income still to come + what friends still owe you
+  - **Month left** = bank − unpaid bills + income still to come (money friends still owe you isn't counted until they pay)
   - **After card bill** (what you really have) = Month left − card owed
 
   It changes one "Balance fix" entry, dated yesterday, so Today shows exactly those two numbers. Card charges still in To check are already in the card owed, so adding them later moves neither number. The Balance fix moves Month left but isn't spending: it never counts as spent today, and Insights leaves it out of the daily rate, the charts and the biggest purchases (the projection adds it once). The fix belongs to one month: a new month starts again from its own income and bills, so set your balance again early each month.
@@ -68,7 +68,7 @@ Live: <https://0xtrvkc.github.io/jote-pap/>
 - **Left today** = today's budget − spent today. Left today, Today's budget and From tomorrow each have their own card.
 - **Card owed** (when the card limit is set): the Today numbers count the money before the card owed is taken off, because the card bill is paid later. Today's budget and Month left add the owed amount back in. Under them, **After card bill** shows the same budget with the owed amount taken off, which is what the data says. A new card charge leaves the main numbers the same (your bank hasn't changed). Paying the card bill lowers them once CardX's next email shows more credit left. Don't add the bill payment as an entry.
 - **Spending** means Food, Shopping and Etc.
-- **Split with a friend**: an entry counts only your share (the amount − what friends owe you). Marking it paid back changes nothing, because their part was never counted.
+- **Split with a friend**: Insights count only your share (the amount − what friends owe you). Today and Month left count the whole amount until a friend pays you back; pressing Paid adds their part back as income that day.
 
 ## Storage
 
