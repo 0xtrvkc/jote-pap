@@ -90,6 +90,30 @@ function settleAmount(inp) {
   const v = parseAmount(raw);
   if (Number.isFinite(v)) inp.value = String(v);
 }
+// Press and hold (about half a second) on anything matching sel inside root; Enter or Space does the same from the keyboard.
+// A held press doesn't also count as a tap, and moving the finger (scrolling) cancels it.
+function onHold(root, sel, fn, ms = 550) {
+  if (!root) return;
+  let timer = 0, x = 0, y = 0, el = null, fired = 0;
+  const stop = () => { clearTimeout(timer); el?.classList.remove("holding"); el = null; };
+  root.addEventListener("pointerdown", (ev) => {
+    fired = 0;
+    const t = ev.target.closest(sel);
+    if (!t || ev.button > 0 || ev.target.closest("button, input, a, form")) return;
+    stop(); el = t; x = ev.clientX; y = ev.clientY;
+    el.classList.add("holding");
+    timer = setTimeout(() => { const t2 = el; stop(); fired = Date.now(); navigator.vibrate?.(15); fn(t2); }, ms);
+  });
+  root.addEventListener("pointermove", (ev) => { if (el && Math.hypot(ev.clientX - x, ev.clientY - y) > 10) stop(); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((n) => root.addEventListener(n, stop));
+  root.addEventListener("contextmenu", (ev) => { if (ev.target.closest(sel)) ev.preventDefault(); });
+  // the click that ends a hold is not a tap (only right after the hold: the held element may be gone by then)
+  root.addEventListener("click", (ev) => { if (fired && Date.now() - fired < 600) { ev.preventDefault(); ev.stopPropagation(); } fired = 0; }, true);
+  root.addEventListener("keydown", (ev) => {
+    const t = ev.target.closest?.(sel);
+    if (t && ev.target === t && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); fn(t); }
+  });
+}
 const isAmountBox = (el) => el instanceof HTMLInputElement && el.inputMode === "decimal";
 document.addEventListener("focusout", (ev) => { if (isAmountBox(ev.target)) settleAmount(ev.target); }, true);
 document.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && isAmountBox(ev.target)) settleAmount(ev.target); }, true);
@@ -640,6 +664,8 @@ const owedOn = (e) => (e.owe?.length && OWE_CATS.has(e.cat) ? Math.min(full(e), 
 const amt = (e) => full(e) - owedOn(e);          // your share
 const inMonth = (m) => S.entries.filter((e) => e.date && monthOf(e.date) === m);
 const sumBy = (list, pred) => list.reduce((a, e) => a + (pred(e) ? amt(e) : 0), 0);
+// the "Balance fix" entry of Set my balance: it moves Month left but is not a day's spending
+const isFix = (e) => { const b = S.meta?.balFix; return !!b && Object.values(b).includes(e.id); };
 
 function monthStats(m) {
   const list = inMonth(m);
@@ -656,8 +682,9 @@ function todayStats() {
   const st = monthStats(m);
   const day = Number(t.slice(8));
   const daysLeft = st.dim - day + 1;               // includes today
-  const before = sumBy(st.list, (e) => SPEND.has(e.cat) && e.date < t);
-  const spentToday = sumBy(st.list, (e) => SPEND.has(e.cat) && e.date === t);
+  // the Balance fix counts as before today whatever its date, so it never shows up as spent today
+  const before = sumBy(st.list, (e) => SPEND.has(e.cat) && (e.date < t || isFix(e)));
+  const spentToday = sumBy(st.list, (e) => SPEND.has(e.cat) && e.date === t && !isFix(e));
   const budget = (st.pool - before) / daysLeft;    // what today was allowed at the start of the day
   return { ...st, daysLeft, spentToday, budget, leftToday: budget - spentToday, monthLeft: st.pool - before - spentToday };
 }
@@ -685,11 +712,64 @@ function nameCharts() {
   });
 }
 
-// what you owe on the card and have not paid yet: card limit − CardX's latest "credit left" (null if unknown)
-function cardOwed() {
-  const lim = S.meta?.cardLimit;
-  if (!(Number.isFinite(lim) && lim > 0)) return null;
-  return cardDebt(lim);
+// what you owe on the card and have not paid yet (null if unknown). One number for the whole app:
+//  - card limit − CardX's latest "credit left" (− refunds since), or
+//  - the amount you typed yourself (Set my balance, or hold Owed on card). Until CardX's next email it stays as typed
+//    (− refunds since). After it: new charges are added on top (what CardX moved since you typed), unless the
+//    credit left went UP, which means a card payment reached CardX: then CardX's own number takes over.
+function cardOwedInfo() {
+  const lim = S.meta?.cardLimit, hasLim = Number.isFinite(lim) && lim > 0, last = cardLatest();
+  const cx = hasLim && last ? cardDebt(lim) : null;
+  const fix = S.meta?.cardOwedFix;
+  if (fix && Number.isFinite(fix.a)) {
+    if (!last || (last.t || 0) <= (fix.at || 0)) {
+      const back = cardRefundsAfter(fix.t || 0);
+      return { owed: r2(fix.a - back), src: "fix", fix, back, cx, lim: hasLim ? lim : null, last };
+    }
+    if (cx != null && Number.isFinite(fix.cx) && cx >= fix.cx - 0.005)
+      return { owed: r2(fix.a + cx - fix.cx), src: "fix", fix, since: r2(cx - fix.cx), back: 0, cx, lim, last };
+  }
+  if (cx != null) return { owed: cx, src: "cardx", back: cardRefundsAfter(last.t || 0), cx, lim, last };
+  return null;
+}
+const cardOwed = () => cardOwedInfo()?.owed ?? null;
+// save what you owe on the card now. With no limit yet and a CardX "credit left" known, the limit is worked out
+// from it, so later emails keep the number right; otherwise the typed number holds until CardX's next email.
+async function setCardOwed(a) {
+  const last = cardLatest(), lim = S.meta.cardLimit, hasLim = Number.isFinite(lim) && lim > 0;
+  const patch = {};
+  if (!hasLim && last && a >= 0) {
+    patch.cardLimit = r2(a + last.lim + cardRefundsAfter(last.t || 0));
+    patch.cardOwedFix = null;
+  } else if (hasLim && last && Math.abs(cardDebt(lim) - a) < 0.005) patch.cardOwedFix = null;   // same as CardX: nothing to keep
+  else patch.cardOwedFix = { a: r2(a), t: Date.now(), at: last?.t || 0, ...(hasLim && last ? { cx: cardDebt(lim) } : {}) };
+  Object.assign(S.meta, patch);
+  if (patch.cardOwedFix === null) delete S.meta.cardOwedFix;
+  await S.store.setMeta(patch).catch(() => {});
+}
+// the big Month left (before the card bill), as Today shows it
+function mainLeft() {
+  const owed = cardOwed() || 0;
+  return todayStats().monthLeft - (owed ? balParts().waiting : 0) + owed;
+}
+// Change the card owed (typed, Use CardX, new limit) without moving your bank: once you set your balance this month,
+// the Balance fix takes the difference, so Month left stays your bank balance and only "after card" moves.
+// Returns an undo.
+async function cardOwedChange(change) {
+  const before = { lim: S.meta.cardLimit, fix: S.meta.cardOwedFix }, fe = balEntry(), main0 = fe ? mainLeft() : 0;
+  await change();
+  let undoFix = null;
+  if (fe) {
+    const d = r2(mainLeft() - main0);
+    if (Math.abs(d) >= 0.005) { await S.store.put(fe.id, { ...fe, amount: r2(full(fe) + d) }); undoFix = fe; }
+  }
+  render();
+  return async () => {
+    S.meta.cardLimit = before.lim; if (before.fix) S.meta.cardOwedFix = before.fix; else delete S.meta.cardOwedFix;
+    await S.store.setMeta({ cardLimit: before.lim ?? null, cardOwedFix: before.fix ?? null }).catch(() => {});
+    if (undoFix) await S.store.put(undoFix.id, undoFix);
+    render();
+  };
 }
 
 // Two views of the same month:
@@ -1154,7 +1234,7 @@ const tone = (good) => (good ? "up" : "dn");
 function monthSeries(m) {
   const st = monthStats(m), dim = st.dim, t = todayKey(), cur = monthOf(t);
   const daily = Array.from({ length: dim }, () => 0);
-  st.list.forEach((e) => { if (SPEND.has(e.cat)) daily[Number(e.date.slice(8)) - 1] += amt(e); });
+  st.list.forEach((e) => { if (SPEND.has(e.cat) && !isFix(e)) daily[Number(e.date.slice(8)) - 1] += amt(e); });
   const elapsed = m === cur ? Number(t.slice(8)) : m < cur ? dim : 0;
   return { st, dim, daily, elapsed, isCur: m === cur };
 }
@@ -1164,13 +1244,15 @@ function renderInsights() {
   const { st, dim, daily, elapsed, isCur } = monthSeries(m);
   const { pool, spend, income, fixed, saving } = st;
   const plan = pool > 0 ? pool / dim : 0;
-  const burn = elapsed ? spend / elapsed : 0;
-  const proj = elapsed ? burn * dim : 0;
+  // the Balance fix is a one-off correction, not spending: it is left out of the daily rate and added once
+  const fixAmt = sumBy(st.list, (e) => SPEND.has(e.cat) && isFix(e));
+  const burn = elapsed ? (spend - fixAmt) / elapsed : 0;
+  const proj = elapsed ? burn * dim + fixAmt : 0;
   const pace = pool * (elapsed / dim);
   const paceD = pace - spend;                              // + under pace (good), - over
   const daysAfter = dim - elapsed;                         // days still to come after today
   const safe = isCur ? st.left / Math.max(1, daysAfter) : elapsed ? null : plan;
-  const spendTx = st.list.filter((e) => SPEND.has(e.cat) && amt(e) > 0);
+  const spendTx = st.list.filter((e) => SPEND.has(e.cat) && !isFix(e) && amt(e) > 0);
 
   // header
   $("#dkMeta").textContent = `${monthName(m).toUpperCase()} · D${elapsed}/${dim} · ${pct(elapsed / dim)} ELAPSED`;
@@ -1185,7 +1267,7 @@ function renderInsights() {
     ["Burn / day", elapsed ? fmt(burn, { dec: 0 }) : "—", `plan ${fmt(plan, { dec: 0 })}`, elapsed ? tone(burn <= plan) : ""],
     ["Pace", elapsed ? fmt(paceD, { sign: true, dec: 0 }) : "—", elapsed ? (paceD >= 0 ? "under pace" : "over pace") : "not started", elapsed ? tone(paceD >= 0) : ""],
     ["Proj. month end", elapsed ? fmt(pool - proj, { dec: 0 }) : "—", elapsed ? `spend ${fmt(proj, { dec: 0 })}` : "", elapsed ? tone(pool - proj >= 0) : ""],
-    ["Spent", fmt(spend, { dec: 0 }), `${pct(pool ? spend / pool : NaN)} of spendable · ${spendTx.length} txns`, ""],
+    ["Spent", fmt(spend - fixAmt, { dec: 0 }), `${pct(pool ? (spend - fixAmt) / pool : NaN)} of spendable · ${spendTx.length} txns${fixAmt ? ` · balance fix ${fmt(fixAmt, { dec: 0, sign: true })}` : ""}`, ""],
     ["Income", fmt(income, { dec: 0 }), `spendable ${fmt(pool, { dec: 0 })}`, ""],
     ["Fixed / income", pct(income ? fixed / income : NaN), fmt(fixed, { dec: 0 }), ""],
     ["Savings rate", pct(income ? saving / income : NaN), fmt(saving, { dec: 0 }), saving > 0 ? "up" : ""],
@@ -1295,7 +1377,7 @@ function drawDow(m) {
   const start = `${addMonths(m, -5)}-01` > firstEntry ? `${addMonths(m, -5)}-01` : firstEntry;
   const sum = Array(7).fill(0), cnt = Array(7).fill(0);
   for (let d = new Date(start + "T00:00:00"), e = new Date(end + "T00:00:00"); d <= e; d.setDate(d.getDate() + 1)) cnt[(d.getDay() + 6) % 7]++;
-  S.entries.forEach((e) => { if (SPEND.has(e.cat) && e.date >= start && e.date <= end) sum[(new Date(e.date + "T00:00:00").getDay() + 6) % 7] += amt(e); });
+  S.entries.forEach((e) => { if (SPEND.has(e.cat) && !isFix(e) && e.date >= start && e.date <= end) sum[(new Date(e.date + "T00:00:00").getDay() + 6) % 7] += amt(e); });
   const avg = sum.map((v, i) => (cnt[i] ? v / cnt[i] : 0));
   const days = cnt.reduce((a, b) => a + b, 0);
   $("#dkDowMeta").textContent = `avg per day · ${days} days`;
@@ -1353,7 +1435,7 @@ function drawMonths(m) {
 
 function drawTop(list) {
   const g = new Map();
-  const spend = list.filter((e) => SPEND.has(e.cat) && amt(e) > 0);
+  const spend = list.filter((e) => SPEND.has(e.cat) && !isFix(e) && amt(e) > 0);
   const total = sumBy(spend, () => true);
   spend.forEach((e) => {
     const k = (e.name || CAT[e.cat].label).trim().toLowerCase();
@@ -1382,7 +1464,7 @@ function dailyWindow(start, end) {
   const idx = new Map(), days = [];
   for (let k = start; k <= end; k = addDays(k, 1)) { idx.set(k, days.length); days.push({ k, v: 0, c: { food: 0, shopping: 0, other: 0 } }); }
   S.entries.forEach((e) => {
-    if (!SPEND.has(e.cat) || !idx.has(e.date)) return;
+    if (!SPEND.has(e.cat) || isFix(e) || !idx.has(e.date)) return;
     const d = days[idx.get(e.date)]; d.v += amt(e); d.c[e.cat] += amt(e);
   });
   return days;
@@ -1527,7 +1609,7 @@ function drawHist(vals, mu, sd) {
 
 // Ticket sizes this month: how many purchases, and how much of the money, in each size band.
 function drawTickets(m) {
-  const tx = inMonth(m).filter((e) => SPEND.has(e.cat) && amt(e) > 0).map(amt);
+  const tx = inMonth(m).filter((e) => SPEND.has(e.cat) && !isFix(e) && amt(e) > 0).map(amt);
   const total = tx.reduce((a, v) => a + v, 0);
   const B = [[0, 50], [50, 100], [100, 200], [200, 500], [500, 1000], [1000, Infinity]];
   const rows = B.map(([a, b]) => { const t = tx.filter((v) => v >= a && v < b); return { l: b === Infinity ? `${kfmt(a)}+` : `${kfmt(a)}–${kfmt(b)}`, n: t.length, v: t.reduce((p, x) => p + x, 0) }; });
@@ -1664,7 +1746,7 @@ function drawReadout(m, { pool, spend, dim, elapsed, isCur }, H, { mu, sd, n, ex
   }
 
   // 7. concentration of purchases this month
-  const tx = inMonth(m).filter((e) => SPEND.has(e.cat) && amt(e) > 0).map(amt).sort((x, y) => y - x);
+  const tx = inMonth(m).filter((e) => SPEND.has(e.cat) && !isFix(e) && amt(e) > 0).map(amt).sort((x, y) => y - x);
   if (tx.length >= 5) {
     const k = Math.max(1, Math.round(tx.length * 0.1)), tot = tx.reduce((p, v) => p + v, 0), top = tx.slice(0, k).reduce((p, v) => p + v, 0), g = gini(tx);
     add("Big tickets", `Your ${k > 1 ? `biggest ${k} purchases` : "single biggest purchase"} (top 10%) took <b>${pct(top / tot)}</b> of the money, and the median purchase was ${B$(quant(tx, 0.5))}. ${g > 0.5 ? "A few large buys drive the month, so cut those first." : "Spending is spread across many small buys, so habits matter more than one-offs."}`,
@@ -2138,10 +2220,10 @@ const cardName = (m) => (/7-?11|7-?ELEVEN/i.test(m) ? "7-11" : String(m).replace
 const cardTHB = (r) => { const v = r.thb != null ? r.thb : r.cur === "THB" ? r.a : null; return v != null && r.rf ? -Math.abs(v) : v; };
 // what you owe on the card: limit − CardX's latest "credit left" − refunds that came after that email
 // (a refund email doesn't say the credit left; the next charge email's credit left already includes it)
+const cardRefundsAfter = (t) => cardEntries().filter(([, r]) => r.rf && (r.t || 0) > t).reduce((a, [, r]) => a - (cardTHB(r) || 0), 0);
 function cardDebt(lim) {
   const last = cardLatest(); if (!last) return null;
-  const back = cardEntries().filter(([, r]) => r.rf && (r.t || 0) > last.t).reduce((a, [, r]) => a - (cardTHB(r) || 0), 0);
-  return Math.round((lim - last.lim - back) * 100) / 100;
+  return Math.round((lim - last.lim - cardRefundsAfter(last.t || 0)) * 100) / 100;
 }
 const tplByName = (n) => (S.meta.template || []).find((t) => t.cat === "fixed" && t.name.toLowerCase() === String(n || "").toLowerCase());
 const dayGap = (a, b) => Math.abs(new Date(a + "T00:00:00") - new Date(b + "T00:00:00")) / 864e5;
@@ -2454,28 +2536,39 @@ function renderCard() {
   const mine = all.filter(([, r]) => r.d && monthOf(r.d) === m && r.st !== "bad").sort((a, b) => b[1].d.localeCompare(a[1].d) || b[1].t - a[1].t);
   const total = mine.reduce((s, [, r]) => s + (cardTHB(r) || 0), 0);
   const noBaht = mine.filter(([, r]) => cardTHB(r) == null).length;
-  const latest = all.filter(([, r]) => r.lim != null).sort((a, b) => b[1].t - a[1].t)[0]?.[1];
-  // the big number is what you owe on the card now (not paid yet): limit − CardX's latest "credit left";
-  // this month's charges (already counted as spent in Data) sit under it
+  const latest = cardLatest();
+  // the big number is what you owe on the card now (not paid yet): the amount you typed, or limit − CardX's latest
+  // "credit left"; this month's charges (already counted as spent in Data) sit under it. Hold it to type a new amount.
   const lim = S.meta.cardLimit, hasLim = Number.isFinite(lim) && lim > 0;
-  const owed = hasLim && latest ? cardDebt(lim) : null;
+  const info = cardOwedInfo(), owed = info?.owed ?? null;
   const backN = latest ? all.filter(([, r]) => r.rf && (r.t || 0) > latest.t).length : 0;
   const when = latest ? fmtDate(latest.d).replace(/^\S+ /, "") : "";
+  const cardx = hasLim && latest ? cardDebt(lim) : null;
   const limForm = `<form class="cd-lim" id="cdLimForm"><label for="cdLim">Card limit</label>
       <input class="inp" id="cdLim" inputmode="decimal" placeholder="e.g. 35000" value="${hasLim ? lim : ""}" autocomplete="off" />
       <button class="btn sm" type="submit">Save</button>${hasLim ? `<button class="btn btn-ghost sm" type="button" data-lim="cancel">Cancel</button>` : ""}</form>`;
+  const owedForm = `<form class="cd-lim" id="cdOwedForm"><label for="cdOwed">Owed on card now</label>
+      <input class="inp" id="cdOwed" inputmode="decimal" placeholder="0.00" value="${owed != null ? owed.toFixed(2) : ""}" autocomplete="off" />
+      <button class="btn sm" type="submit">Save</button><button class="btn btn-ghost sm" type="button" data-owed="cancel">Cancel</button>
+      ${info?.src === "fix" && cardx != null && Math.abs(cardx - info.owed) >= 0.005 ? `<button class="btn btn-ghost sm" type="button" data-owed="cardx">Use CardX ${fmt(cardx)}</button>` : ""}</form>`;
+  const holdBig = (label, v) => `<div class="cd-big" data-hold="owed" tabindex="0" role="button" aria-label="${label} ${fmt(v)}. Hold to type what you owe on the card">
+      <small>${label} · <span class="hold-tip">hold to change</span></small><b>${fmt(v)}</b></div>`;
+  const tools = S.cdLimEdit || S.cdOwedEdit ? "" : `<span class="cd-btns"><button class="cd-limbtn" type="button" data-owed="edit">Set owed</button>${owed != null || latest ? `<button class="cd-limbtn" type="button" data-lim="edit">${hasLim ? "Change limit" : "Card limit"}</button>` : ""}</span>`;
   $("#cdSum").innerHTML = owed != null ? `
-    <div class="cd-big"><small>Owed on card · not paid yet</small><b>${fmt(owed)}</b></div>
+    ${holdBig("Owed on card · not paid yet", owed)}
     <div class="cd-facts">
       <span>${monthName(m)} spend <b>${fmt(total)}</b> · ${mine.length} charge${mine.length === 1 ? "" : "s"}${noBaht ? ` · ${noBaht} in other currency` : ""}</span>
-      <span>Credit left <b>${fmt(latest.lim)}</b> of ${fmt(lim)} (${when})${backN ? ` · ${backN} refund${backN > 1 ? "s" : ""} since` : ""}</span>
-      ${S.cdLimEdit ? "" : `<button class="cd-limbtn" type="button" data-lim="edit">Change limit</button>`}
-    </div>${S.cdLimEdit ? limForm : ""}` : `
-    <div class="cd-big"><small>Card spend · ${monthName(m)}</small><b>${fmt(total)}</b></div>
+      ${info.src === "fix"
+        ? `<span>You typed <b>${fmt(info.fix.a)}</b> (${fmtDate(dayKey(new Date(info.fix.t))).replace(/^\S+ /, "")})${info.back ? ` − refunds since ${fmt(info.back)}` : ""}${info.since ? ` + CardX since ${fmt(info.since)}` : ""}${info.cx != null && Math.abs(info.cx - info.owed) >= 0.005 ? ` · CardX says ${fmt(info.cx)}` : ""}</span>`
+        : `<span>Credit left <b>${fmt(latest.lim)}</b> of ${fmt(lim)} (${when})${backN ? ` · ${backN} refund${backN > 1 ? "s" : ""} since` : ""}</span>`}
+      ${tools}
+    </div>${S.cdOwedEdit ? owedForm : S.cdLimEdit ? limForm : ""}` : `
+    ${holdBig(`Card spend · ${monthName(m)}`, total)}
     <div class="cd-facts">
       <span><b>${mine.length}</b> charge${mine.length === 1 ? "" : "s"}${noBaht ? ` · ${noBaht} in other currency` : ""}</span>
       ${latest ? `<span>Credit left <b>${fmt(latest.lim)}</b> (${when})</span>` : ""}
-    </div>${latest ? `<p class="cd-limhint">Type your card limit to see the full amount you owe, not just this month.</p>${limForm}` : ""}`;
+      ${S.cdOwedEdit ? "" : `<span class="cd-btns"><button class="cd-limbtn" type="button" data-owed="edit">Type what I owe</button></span>`}
+    </div>${S.cdOwedEdit ? owedForm : latest ? `<p class="cd-limhint">Type your card limit, or hold the number above and type what you owe, to see the full amount you owe, not just this month.</p>${limForm}` : ""}`;
   paintCardState();
 
   $("#cdTodoWrap").hidden = !todo.length;
@@ -2522,19 +2615,44 @@ function wireCard() {
     $("#cdPasteText").value = ""; note.textContent = ""; $("#cdPaste").open = false;
     toast(`${p.rf ? "Refund" : "Charge"} ${fmt(p.a)} from ${cardName(p.m)}: now in To check`);
   });
-  $("#cdSum").addEventListener("click", (ev) => {
+  const editOwed = () => { S.cdOwedEdit = true; S.cdLimEdit = false; renderCard(); const i = $("#cdOwed"); i?.focus(); i?.select(); };
+  onHold($("#cdSum"), "[data-hold=owed]", editOwed);
+  $("#cdSum").addEventListener("click", async (ev) => {
+    const o = ev.target.closest("[data-owed]");
+    if (o) {
+      if (o.dataset.owed === "edit") return editOwed();
+      S.cdOwedEdit = false;
+      if (o.dataset.owed === "cardx") {
+        const undo = await cardOwedChange(async () => { delete S.meta.cardOwedFix; await S.store.setMeta({ cardOwedFix: null }).catch(() => {}); });
+        toast(`Owed on card follows CardX again: ${fmt(cardOwed() ?? 0)}`, "Undo", undo);
+      }
+      renderCard(); return;
+    }
     const b = ev.target.closest("[data-lim]"); if (!b) return;
-    S.cdLimEdit = b.dataset.lim === "edit"; renderCard();
+    S.cdLimEdit = b.dataset.lim === "edit"; S.cdOwedEdit = false; renderCard();
     if (S.cdLimEdit) $("#cdLim")?.focus();
   });
-  $("#cdSum").addEventListener("submit", (ev) => {
+  $("#cdSum").addEventListener("submit", async (ev) => {
+    if (ev.target.id === "cdOwedForm") {
+      ev.preventDefault();
+      const a = parseAmount($("#cdOwed").value);
+      if (!Number.isFinite(a) || a < 0) { $("#cdOwed").focus(); return; }
+      S.cdOwedEdit = false;
+      const undo = await cardOwedChange(() => setCardOwed(a));
+      toast(`Owed on card is now ${fmt(cardOwed() ?? a)}`, "Undo", undo);
+      return;
+    }
     if (ev.target.id !== "cdLimForm") return;
     ev.preventDefault();
     const lim = parseAmount($("#cdLim").value);
     if (!Number.isFinite(lim) || lim <= 0) { $("#cdLim").focus(); return; }
-    S.meta.cardLimit = lim; S.cdLimEdit = false;
-    S.store.setMeta({ cardLimit: lim }).catch(() => {});
-    renderSummary(); renderCard();
+    // a new limit means "follow CardX": drop a typed owed amount
+    S.cdLimEdit = false;
+    const undo = await cardOwedChange(async () => {
+      S.meta.cardLimit = lim; delete S.meta.cardOwedFix;
+      await S.store.setMeta({ cardLimit: lim, cardOwedFix: null }).catch(() => {});
+    });
+    toast(`Card limit ${fmt(lim)}: owed on card ${fmt(cardOwed() ?? 0)}`, "Undo", undo);
   });
   $("#cdBody").addEventListener("click", async (ev) => {
     const b = ev.target.closest("[data-cact]"); if (!b) return;
@@ -2581,8 +2699,11 @@ function wireCard() {
 
 /* =========================================================
    Set my balance
-   money you really have  F = bank − card debt − bills not paid yet + income not received yet + card charges still in To check
-   new Balance fix        A' = A + (Month left − F)          so Month left becomes F
+   money you really have  F = bank − card owed − bills not paid yet + income not received yet + what friends still owe you
+   new Balance fix        A' = A + (Month left − (F + W))   W = card charges still in To check (already in the card owed)
+   so Month left after the card bill becomes F (and F + W until those charges are added),
+   and the main Month left (before the card bill) becomes F + card owed = bank − unpaid bills + income to come + friends.
+   The card owed typed here becomes the app's card owed, so the two numbers can never disagree.
    ========================================================= */
 const balMonth = () => monthOf(todayKey());
 const balEntry = () => { const id = S.meta.balFix?.[balMonth()]; return id ? S.store.get(id) : null; };
@@ -2614,19 +2735,31 @@ function renderBal() {
   $("#balBills").innerHTML = `<legend>Bills this month · untick any not paid yet</legend>${bills.map((e) => box(e, "bill")).join("")}`;
   $("#balIncome").hidden = !income.length;
   $("#balIncome").innerHTML = `<legend>Income this month · untick any not received yet</legend>${income.map((e) => box(e, "inc")).join("")}`;
-  // always refresh the card debt from CardX when it is known: a value left in the box from an earlier day is stale
-  balDebtFromCard(false);
+  // always fill the card debt with the app's card owed now: a value left in the box from an earlier day is stale
+  balDebtFill();
   balPreview();
 }
-// card debt = limit − the latest "credit left" from CardX, when the limit is known
-function balDebtFromCard(onlyIfEmpty) {
-  const lim = parseAmount($("#balLimit").value), last = cardLatest();
-  const ok = Number.isFinite(lim) && lim > 0 && last;
-  $("#balFrom").hidden = !ok;
-  if (!ok) return;
-  const debt = cardDebt(lim), back = Math.round((lim - last.lim - debt) * 100) / 100;
-  $("#balFrom").textContent = `From CardX: limit ${fmt(lim)} − credit left ${fmt(last.lim)} (${fmtDate(last.d)})${back ? ` − refunds since ${fmt(back)}` : ""} = ${fmt(debt)}`;
-  if (!onlyIfEmpty || !$("#balDebt").value) $("#balDebt").value = debt.toFixed(2);
+// the Card debt box = the card owed the app uses everywhere (the amount you typed, or limit − CardX's "credit left")
+function balDebtFill() {
+  const info = cardOwedInfo();
+  $("#balDebt").value = info ? info.owed.toFixed(2) : "";
+  balDebtNote();
+}
+function balDebtNote() {
+  const info = cardOwedInfo(), last = cardLatest(), from = $("#balFrom");
+  const lim = parseAmount($("#balLimit").value);
+  let txt = "";
+  if (Number.isFinite(lim) && lim > 0 && lim !== S.meta.cardLimit && last) {
+    const back = cardRefundsAfter(last.t || 0);
+    txt = `From CardX: limit ${fmt(lim)} − credit left ${fmt(last.lim)} (${fmtDate(last.d)})${back ? ` − refunds since ${fmt(back)}` : ""} = ${fmt(r2(lim - last.lim - back))}`;
+  } else if (info?.src === "cardx") {
+    txt = `From CardX: limit ${fmt(info.lim)} − credit left ${fmt(info.last.lim)} (${fmtDate(info.last.d)})${info.back ? ` − refunds since ${fmt(info.back)}` : ""} = ${fmt(info.owed)}`;
+  } else if (info?.src === "fix") {
+    txt = `You typed ${fmt(info.fix.a)} on ${fmtDate(dayKey(new Date(info.fix.t)))}${info.back ? `, − refunds since ${fmt(info.back)}` : ""}${info.since ? `, + CardX charges since ${fmt(info.since)}` : ""}.${info.cx != null && Math.abs(info.cx - info.owed) >= 0.005 ? ` CardX alone says ${fmt(info.cx)}.` : ""}`;
+  }
+  const typed = parseAmount($("#balDebt").value || "0");
+  if (Number.isFinite(typed) && Math.abs(typed - (info?.owed ?? 0)) >= 0.005) txt += `${txt ? " " : ""}Saving sets Owed on card to ${fmt(typed)}.`;
+  from.hidden = !txt; from.textContent = txt;
 }
 function balCalc() {
   const bank = parseAmount($("#balBank").value), debt = parseAmount($("#balDebt").value || "0");
@@ -2636,11 +2769,15 @@ function balCalc() {
   const ub = off("bill"), ui = off("inc");
   const unpaid = bills.filter((e) => ub.has(e.id)).reduce((a, e) => a + full(e), 0);
   const toCome = income.filter((e) => ui.has(e.id)).reduce((a, e) => a + amt(e), 0);
-  const real = bank - debt - unpaid + toCome + waiting + owedIn;
+  // charges in To check are part of the card owed: they count only while there is a card owed
+  // (Today takes them off the same way, so adding them later changes nothing)
+  const wait = debt > 0 ? waiting : 0;
+  const real = r2(bank - debt - unpaid + toCome + owedIn);       // after the card bill
+  const main = r2(real + debt);                                   // the big Month left, before the card bill
   const left = todayStats().monthLeft;
   const a0 = amt(balEntry() || {});
-  const a1 = Math.round((a0 + left - real) * 100) / 100;
-  return { bank, debt, unpaid, toCome, waiting, owedIn, real, left, a0, a1 };
+  const a1 = r2(a0 + left - (real + wait));
+  return { bank, debt, unpaid, toCome, wait, owedIn, real, main, left, a0, a1 };
 }
 function balPreview() {
   const c = balCalc(), out = $("#balOut");
@@ -2649,22 +2786,30 @@ function balPreview() {
   const line = (label, v, sign) => `<div><span>${label}</span><b>${sign}${fmt(Math.abs(v))}</b></div>`;
   out.innerHTML = `
     ${line("Bank", c.bank, "")}
-    ${line("Card debt", c.debt, "− ")}
     ${c.unpaid ? line("Bills not paid yet", c.unpaid, "− ") : ""}
     ${c.toCome ? line("Income still to come", c.toCome, "+ ") : ""}
-    ${c.waiting ? line("Card charges waiting in To check", c.waiting, "+ ") : ""}
     ${c.owedIn ? line("Friends still owe you", c.owedIn, "+ ") : ""}
-    <div class="bal-tot"><span>You really have</span><b>${fmt(c.real)}</b></div>
-    <p class="muted small">Month left now ${fmt(c.left)} → ${fmt(c.real)}. Balance fix ${fmt(c.a0)} → ${fmt(c.a1)}${c.a1 < 0 ? " (money back)" : ""}.</p>`;
+    <div class="bal-tot"><span>Month left</span><b>${fmt(c.main)}</b></div>
+    ${line("Card owed", c.debt, "− ")}
+    <div class="bal-tot"><span>After card bill (what you really have)</span><b>${fmt(c.real)}</b></div>
+    <p class="muted small">Month left now ${fmt(todayStats().monthLeft + (cardOwed() || 0) - (cardOwed() ? balParts().waiting : 0))} → ${fmt(c.main)}. Balance fix ${fmt(c.a0)} → ${fmt(c.a1)}${c.a1 < 0 ? " (money back)" : ""}.${c.wait ? ` ${fmt(c.wait)} of card charges still in To check are already in the card owed.` : ""}</p>`;
+  balDebtNote();
 }
 async function balSave(ev) {
   ev.preventDefault();
   const c = balCalc(); if (!c) { $("#balBank").focus(); return; }
   const m = balMonth(), t = todayKey();
+  const before = { lim: S.meta.cardLimit, fix: S.meta.cardOwedFix };
   const lim = parseAmount($("#balLimit").value);
-  if (Number.isFinite(lim) && lim > 0 && lim !== S.meta.cardLimit) { S.meta.cardLimit = lim; S.store.setMeta({ cardLimit: lim }).catch(() => {}); }
+  if (Number.isFinite(lim) && lim > 0 && lim !== S.meta.cardLimit) {
+    S.meta.cardLimit = lim; delete S.meta.cardOwedFix;
+    await S.store.setMeta({ cardLimit: lim, cardOwedFix: null }).catch(() => {});
+  }
+  // the card debt typed here is the card owed from now on, so Today shows exactly what this preview said
+  const now = cardOwed();
+  if (now == null ? c.debt > 0 : Math.abs(now - c.debt) >= 0.005) await setCardOwed(c.debt);
   const prev = balEntry();
-  const date = t.slice(8) === "01" ? t : addDays(t, -1);     // yesterday, so today's budget isn't eaten by it
+  const date = t.slice(8) === "01" ? t : addDays(t, -1);     // yesterday, so it sits apart from today's spending
   const id = prev?.id || uid();
   if (Math.abs(c.a1) < 0.005) { if (prev) await S.store.remove(id); }
   else await S.store.put(id, { cat: "other", name: "Balance fix", amount: c.a1, date, ts: prev?.ts || Date.now() });
@@ -2673,13 +2818,29 @@ async function balSave(ev) {
   render(); renderBal();
   toast(`Month left is now ${$("#sMonthLeft").textContent}`, "Undo", async () => {
     if (prev) await S.store.put(id, prev); else await S.store.remove(id);
+    S.meta.cardLimit = before.lim; if (before.fix) S.meta.cardOwedFix = before.fix; else delete S.meta.cardOwedFix;
+    await S.store.setMeta({ cardLimit: before.lim ?? null, cardOwedFix: before.fix ?? null }).catch(() => {});
     render(); if (!$("#sheet").hidden) renderBal();
   });
 }
 function wireBal() {
   $("#balForm").addEventListener("submit", balSave);
-  $("#balForm").addEventListener("input", (ev) => { if (ev.target.id === "balLimit") balDebtFromCard(false); balPreview(); });
+  $("#balForm").addEventListener("input", (ev) => {
+    // a new card limit fills the card debt from CardX's "credit left"
+    if (ev.target.id === "balLimit") {
+      const l = parseAmount($("#balLimit").value), last = cardLatest();
+      if (Number.isFinite(l) && l > 0 && last) $("#balDebt").value = r2(l - last.lim - cardRefundsAfter(last.t || 0)).toFixed(2);
+    }
+    balPreview();
+  });
   $("#balForm").addEventListener("change", balPreview);
+  // hold Month left to set your balance
+  onHold($(".sum-month"), ".sum-month", () => {
+    openSheet();
+    const f = $("#balForm"), b = $("#balBank");
+    f.previousElementSibling?.scrollIntoView({ block: "start", behavior: "smooth" });
+    b.focus({ preventScroll: true }); b.select();
+  });
 }
 
 function wireUI() {
