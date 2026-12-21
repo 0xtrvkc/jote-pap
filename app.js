@@ -747,6 +747,19 @@ function renderCats() {
       aria-label="${c.label}" style="--c:${c.color};--chip:${c.chip};--on:${["fixed", "saving"].includes(c.id) ? "var(--ink)" : "#fff"}">${ico(c.id)}<span aria-hidden="true">${CAT_SHORT[c.id] || c.label}</span></button>`).join("");
 }
 
+// the same category cards inside a form: a hidden input named c holds the choice
+function catPick(cur, list = CATS, label = "Category") {
+  return `<div class="cats cats-pick" role="radiogroup" aria-label="${esc(label)}" style="--n:${list.length}"><input type="hidden" name="c" value="${esc(cur || "")}" />${list.map((c) => `
+    <button type="button" class="cat" role="radio" data-pick="${c.id}" aria-checked="${c.id === cur}" aria-label="${c.label}"
+      style="--c:${c.color};--chip:${c.chip};--on:${["fixed", "saving"].includes(c.id) ? "var(--ink)" : "#fff"}">${ico(c.id)}<span aria-hidden="true">${CAT_SHORT[c.id] || c.label}</span></button>`).join("")}</div>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest(".cats-pick [data-pick]"); if (!b) return;
+  const box = b.closest(".cats-pick");
+  box.querySelector("input[name=c]").value = b.dataset.pick;
+  box.querySelectorAll("[data-pick]").forEach((x) => x.setAttribute("aria-checked", x === b));
+});
+
 // three fixed quick picks: they put the name in, switch to Food, and bring back the last amount used for that name
 const QUICK = [["lunch", "Lunch"], ["dinner", "Dinner"], ["drink", "Drink"]];
 function renderSuggestions() {
@@ -1866,24 +1879,63 @@ function openSheet() {
   $("#sheet").hidden = false; $("#sheetBg").hidden = false;
 }
 function closeSheet() { $("#sheet").hidden = true; $("#sheetBg").hidden = true; }
-function renderTpl(rows) {
-  $("#tplRows").innerHTML = rows.map((r) => `
-    <div class="tpl-row">
-      <select aria-label="Category">${CATS.map((c) => `<option value="${c.id}" ${c.id === r.cat ? "selected" : ""}>${c.label}</option>`).join("")}</select>
-      <input value="${esc(r.name)}" placeholder="name" aria-label="Name" />
-      <input class="n" value="${r.amount ?? ""}" placeholder="blank" inputmode="decimal" aria-label="Amount" />
-      <button class="x" type="button" aria-label="Remove row">${X_ICON.replace("<svg", '<svg width="12" height="12" stroke="#15172e" stroke-width="3" fill="none"')}</button>
-      <input class="w" value="${esc((r.owe || []).map((x) => x.w).join(", "))}" placeholder="split equally with… (friend's name)" list="friendList" aria-label="Split ${esc(r.name)} with" />
-    </div>`).join("");
+// one compact line per bill: category · name · amount · split · remove; the split line opens only when used
+function tplRowHTML(r, i) {
+  const c = CAT[r.cat] || CAT.fixed, who = (r.owe || []).map((x) => x.w).join(", ");
+  return `<div class="tpl-row" ${i != null ? `data-i="${i}"` : ""} style="--chip:${c.chip};--c:${c.color}">
+      <select aria-label="Category">${CATS.map((k) => `<option value="${k.id}" ${k.id === r.cat ? "selected" : ""}>${CAT_SHORT[k.id] || k.label}</option>`).join("")}</select>
+      <input class="tp-n" value="${esc(r.name)}" placeholder="Name" aria-label="Name" />
+      <input class="tp-a" value="${r.amount ?? ""}" placeholder="later" inputmode="decimal" aria-label="Amount" />
+      <button class="sp${who ? " on" : ""}" type="button" aria-label="Split with a friend" aria-pressed="${!!who}" ${OWE_CATS.has(r.cat) ? "" : "hidden"}>${OWE_ICO}</button>
+      <button class="x" type="button" aria-label="Remove row">${X_ICON}</button>
+      <input class="w" value="${esc(who)}" placeholder="Split equally with… (friend's name)" list="friendList" aria-label="Split ${esc(r.name)} with" ${who ? "" : "hidden"} />
+    </div>`;
 }
-function readTpl() {
+function renderTpl(rows) {
+  S.tplOld = rows.map((r) => ({ ...r }));   // what the rows said when the sheet opened, to update this month's bills on save
+  $("#tplRows").innerHTML = rows.map((r, i) => tplRowHTML(r, i)).join("");
+  tplTotals();
+}
+function tplTotals() {
+  const sum = { income: 0, fixed: 0, saving: 0 };
+  readTpl().forEach((r) => { if (r.cat in sum && Number.isFinite(r.amount)) sum[r.cat] += r.amount; });
+  $("#tplSum").innerHTML = `<span>In <b>${fmt(sum.income, { dec: 0 })}</b></span><span>Fixed <b>${fmt(sum.fixed, { dec: 0 })}</b></span><span>Saved <b>${fmt(sum.saving, { dec: 0 })}</b></span>`;
+}
+function readTpl(withIndex = false) {
   return [...document.querySelectorAll(".tpl-row")].map((row) => {
-    const [sel, name, n, w] = row.querySelectorAll("select,input");
+    const sel = row.querySelector("select"), name = row.querySelector(".tp-n"), n = row.querySelector(".tp-a"), w = row.querySelector(".w");
     const v = parseAmount(n.value);
-    const who = (w?.value || "").split(",").map((x) => x.trim()).filter(Boolean);
+    const who = (w.hidden ? "" : w.value).split(",").map((x) => x.trim()).filter(Boolean);
     const owe = OWE_CATS.has(sel.value) && who.length ? { owe: who.map((x) => ({ w: x, f: Math.round(1e6 / (who.length + 1)) / 1e6 })) } : {};
-    return { cat: sel.value, name: name.value.trim(), amount: Number.isFinite(v) ? v : null, ...owe };
+    const i = withIndex && row.dataset.i != null ? { _i: Number(row.dataset.i) } : {};
+    return { cat: sel.value, name: name.value.trim(), amount: Number.isFinite(v) ? v : null, ...owe, ...i };
   }).filter((r) => r.name);
+}
+// save the template and carry its changes onto bills already made for this month and later ones:
+// a new amount replaces the old one where the bill still has the old amount (one you typed in yourself,
+// or one a card charge filled, is left alone); a new name or category goes on every one of them
+async function saveTpl() {
+  const rows = readTpl(true), old = S.tplOld || [];
+  const tpl = rows.map(({ _i, ...r }) => r);
+  S.meta.template = tpl; await S.store.setMeta({ template: tpl });
+  const now = monthOf(todayKey());
+  const changes = rows.filter((r) => r._i != null && old[r._i]).map((r) => [old[r._i], r])
+    .filter(([o, r]) => o.cat !== r.cat || o.name !== r.name || (o.amount ?? null) !== (r.amount ?? null));
+  let n = 0;
+  if (changes.length) {
+    await S.store.watch(Array.from({ length: 13 }, (_, i) => addMonths(now, i)));
+    for (const [o, r] of changes) {
+      const key = `${o.cat}:${o.name.toLowerCase()}`;
+      for (const e of S.entries.filter((x) => x.tplKey === key && monthOf(x.date) >= now)) {
+        const patch = { cat: r.cat, name: r.name, tplKey: `${r.cat}:${r.name.toLowerCase()}` };
+        if ((e.amount ?? null) === (o.amount ?? null) && !e.card) patch.amount = r.amount ?? null;
+        await S.store.update(e.id, patch); n++;
+      }
+    }
+  }
+  S.tplOld = tpl.map((r) => ({ ...r }));
+  $("#tplRows").querySelectorAll(".tpl-row").forEach((row, i) => (row.dataset.i = i));
+  return n;
 }
 
 async function exportCSV() {
@@ -2213,8 +2265,8 @@ function cardSplitHTML(id, r) {
 function cardSplitRow(x, i) {
   return `<div class="cd-sp-row">
     <label><span class="sr-only">Part ${i + 1}: what for</span><input class="inp" name="n" value="${esc(x.n || "")}" placeholder="What for?" autocomplete="off" /></label>
-    <label><span class="sr-only">Part ${i + 1}: category</span><select class="inp" name="c">${CATS.filter((k) => k.id !== "income").map((k) => `<option value="${k.id}" ${k.id === x.c ? "selected" : ""}>${k.label}</option>`).join("")}</select></label>
     <label><span class="sr-only">Part ${i + 1}: baht</span><input class="inp" name="a" inputmode="decimal" value="${x.a ?? ""}" placeholder="฿" autocomplete="off" /></label>
+    ${catPick(x.c, CATS.filter((k) => k.id !== "income"), `Part ${i + 1}: category`)}
   </div>`;
 }
 // the parts as typed; a part with a name but no amount takes what is left
@@ -2352,7 +2404,7 @@ function cardFormHTML(id, r) {
   const a = cardTHB(r) == null ? null : Math.abs(cardTHB(r));
   return `<form class="cd-form" data-cform="${id}">
     <label><span>Name</span><input class="inp" name="n" value="${esc(n)}" autocomplete="off" /></label>
-    <label><span>Category</span><select class="inp" name="c">${CATS.map((x) => `<option value="${x.id}" ${x.id === c ? "selected" : ""}>${x.label}</option>`).join("")}</select></label>
+    <div class="cd-cat"><span>Category</span>${catPick(c)}</div>
     <label><span>${r.rf ? "Baht back" : "Baht"}${r.cur !== "THB" ? ` (card: ${r.a} ${esc(r.cur)})` : ""}</span><input class="inp" name="a" inputmode="decimal" value="${a ?? ""}" placeholder="0.00" /></label>
     <label><span>Date</span><input class="inp" type="date" name="d" value="${r.d}" /></label>
     <div class="cd-act">
@@ -2686,15 +2738,35 @@ function wireUI() {
   $("#btnMenu").addEventListener("click", openSheet);
   $("#btnCloseSheet").addEventListener("click", closeSheet);
   $("#sheetBg").addEventListener("click", closeSheet);
-  $("#tplRows").addEventListener("click", (e) => { const x = e.target.closest(".x"); if (x) x.closest(".tpl-row").remove(); });
-  $("#btnTplAdd").addEventListener("click", () => renderTpl([...readTpl(), { cat: "fixed", name: "", amount: null }]));
+  $("#tplRows").addEventListener("click", (e) => {
+    const row = e.target.closest(".tpl-row"); if (!row) return;
+    if (e.target.closest(".x")) { row.remove(); tplTotals(); }
+    else if (e.target.closest(".sp")) {
+      const w = row.querySelector(".w"), b = row.querySelector(".sp");
+      w.hidden = !w.hidden; b.setAttribute("aria-pressed", !w.hidden); b.classList.toggle("on", !w.hidden);
+      if (!w.hidden) w.focus();
+    }
+  });
+  $("#tplRows").addEventListener("input", tplTotals);
+  $("#tplRows").addEventListener("change", (e) => {
+    if (!e.target.matches("select")) return;
+    const row = e.target.closest(".tpl-row"), c = CAT[e.target.value];
+    row.style.setProperty("--chip", c.chip); row.style.setProperty("--c", c.color);
+    row.querySelector(".sp").hidden = !OWE_CATS.has(c.id);
+    if (!OWE_CATS.has(c.id)) row.querySelector(".w").hidden = true;
+    tplTotals();
+  });
+  $("#btnTplAdd").addEventListener("click", () => {
+    $("#tplRows").insertAdjacentHTML("beforeend", tplRowHTML({ cat: "fixed", name: "", amount: null }));
+    $("#tplRows .tpl-row:last-child .tp-n").focus();
+  });
   $("#btnTplSave").addEventListener("click", async () => {
-    S.meta.template = readTpl(); await S.store.setMeta({ template: S.meta.template });
+    const u = await saveTpl();
     const n = await applyTplOwe();
-    toast(`Template saved${n ? ` · split added to ${n} bill${n > 1 ? "s" : ""} from this month on` : ""}`);
+    toast(`Template saved${u ? ` · ${u} bill${u > 1 ? "s" : ""} updated from this month on` : ""}${n ? ` · split added to ${n}` : ""}`);
   });
   $("#btnTplApply").addEventListener("click", async () => {
-    S.meta.template = readTpl(); await S.store.setMeta({ template: S.meta.template });
+    await saveTpl();
     await applyTplOwe();
     const n = await ensureSeeded(S.view, true);
     toast(n ? `Added ${n} item${n > 1 ? "s" : ""} to ${monthName(S.view)}` : "Nothing missing");

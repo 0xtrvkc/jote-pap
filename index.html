@@ -544,14 +544,14 @@
       <p class="muted small" id="deviceCopyTxt"></p>
       <button class="btn btn-google sm wide" id="btnDeviceCopy" type="button">Copy them into my account</button>
     </div>
-    <h3>Monthly template</h3>
-    <p class="muted small">Added automatically at the start of every month. Leave an amount empty to fill it in later (like water and electricity). Type a friend's name under a bill to split it equally with them every month.</p>
+    <div class="tpl-h"><h3>Monthly template</h3><div class="tpl-sum" id="tplSum"></div></div>
+    <p class="muted small tpl-note">Added every month. Leave an amount blank to fill in later. Saving also updates this month's bills.</p>
     <div id="tplRows"></div>
-    <div class="row">
-      <button class="btn btn-ghost sm" id="btnTplAdd" type="button">Add row</button>
-      <button class="btn btn-add sm" id="btnTplSave" type="button">Save template</button>
+    <div class="tpl-act">
+      <button class="btn btn-ghost sm" id="btnTplAdd" type="button">+ Row</button>
+      <button class="btn btn-ghost sm" id="btnTplApply" type="button">Add missing to this month</button>
+      <button class="btn btn-add sm" id="btnTplSave" type="button">Save</button>
     </div>
-    <button class="btn btn-ghost sm wide" id="btnTplApply" type="button">Add missing template items to this month</button>
     <h3>Set my balance</h3>
     <p class="muted small">Type what your bank and card say now. The app changes one "Balance fix" entry so Month left matches the money you really have.</p>
     <form class="bal" id="balForm" novalidate>
